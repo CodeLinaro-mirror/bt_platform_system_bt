@@ -665,6 +665,33 @@ bool BTM_BleConfigPrivacy(bool privacy_mode) {
 
 /*******************************************************************************
  *
+ * Function         BTM_BleIsLocalPrivacyEnabled
+ *
+ * Description      This function checks if privacy was enabled by the app.
+ *
+ * Parameters       None.
+ *
+ * Returns          bool    TRUE - privacy enabled (RPA); otherwise Public.
+ *
+ ******************************************************************************/
+bool BTM_BleIsLocalPrivacyEnabled(void) {
+#if (BLE_PRIVACY_SPT == TRUE)
+  tBTM_BLE_CB* p_cb = &btm_cb.ble_ctr_cb;
+
+  BTM_TRACE_EVENT("%s: own_addr_type: %x", __func__, p_cb->addr_mgnt_cb.own_addr_type);
+
+  if (p_cb->addr_mgnt_cb.own_addr_type != BLE_ADDR_PUBLIC)
+    return true;
+
+  return false;
+#else
+  return false;
+#endif
+}
+
+
+/*******************************************************************************
+ *
  * Function          BTM_BleMaxMultiAdvInstanceCount
  *
  * Description        Returns max number of multi adv instances supported by

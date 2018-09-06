@@ -47,13 +47,16 @@
  ******************************************************************************/
 static void btm_gen_resolve_paddr_cmpl(tSMP_ENC* p) {
   tBTM_LE_RANDOM_CB* p_cb = &btm_cb.ble_ctr_cb.addr_mgnt_cb;
-  BTM_TRACE_EVENT("btm_gen_resolve_paddr_cmpl");
+  BTM_TRACE_EVENT("%s", __func__);
 
   if (p) {
     /* set hash to be LSB of rpAddress */
     p_cb->private_addr.address[5] = p->param_buf[0];
     p_cb->private_addr.address[4] = p->param_buf[1];
     p_cb->private_addr.address[3] = p->param_buf[2];
+
+    BTM_TRACE_EVENT("%s: priv345: 0x%x:0x%x:0x%x", __func__, p->param_buf[2], p->param_buf[1], p->param_buf[0]);
+
     /* set it to controller */
     btm_ble_set_random_address(p_cb->private_addr);
 
@@ -85,7 +88,7 @@ void btm_gen_resolve_paddr_low(BT_OCTET8 rand) {
   tBTM_LE_RANDOM_CB* p_cb = &btm_cb.ble_ctr_cb.addr_mgnt_cb;
   tSMP_ENC output;
 
-  BTM_TRACE_EVENT("btm_gen_resolve_paddr_low");
+  BTM_TRACE_EVENT("%s", __func__);
   rand[2] &= (~BLE_RESOLVE_ADDR_MASK);
   rand[2] |= BLE_RESOLVE_ADDR_MSB;
 
@@ -93,11 +96,15 @@ void btm_gen_resolve_paddr_low(BT_OCTET8 rand) {
   p_cb->private_addr.address[1] = rand[1];
   p_cb->private_addr.address[0] = rand[2];
 
+  BTM_TRACE_EVENT("%s: priv012: 0x%x:0x%x:0x%x", __func__, rand[2], rand[1], rand[0]);
+
   /* encrypt with ur IRK */
   if (!SMP_Encrypt(btm_cb.devcb.id_keys.irk, BT_OCTET16_LEN, rand, 3,
                    &output)) {
+    BTM_TRACE_EVENT("%s: SMP Encrypt Fail.", __func__);
     btm_gen_resolve_paddr_cmpl(NULL);
   } else {
+    BTM_TRACE_EVENT("%s: SMP Encrypt Pass.", __func__);
     btm_gen_resolve_paddr_cmpl(&output);
   }
 }

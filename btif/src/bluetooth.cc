@@ -433,6 +433,18 @@ static int config_clear(void) {
   return btif_config_clear() ? BT_STATUS_SUCCESS : BT_STATUS_FAIL;
 }
 
+#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
+static int lpm_sleep_ind(uint8_t isSleep)
+{
+    LOG_INFO(LOG_TAG, "lpm_sleep_ind");
+    /* sanity check */
+    if (interface_ready() == FALSE)
+        return BT_STATUS_NOT_READY;
+
+    return btif_dm_lpm_sleep_ind(isSleep);
+}
+#endif
+
 static const bt_interface_t bluetoothInterface = {
     sizeof(bluetoothInterface),
     init,
@@ -466,6 +478,11 @@ static const bt_interface_t bluetoothInterface = {
     config_clear,
     interop_database_clear,
     interop_database_add,
+#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
+    lpm_sleep_ind,
+#else
+    NULL,
+#endif
 };
 
 const bt_interface_t* bluetooth__get_bluetooth_interface() {
