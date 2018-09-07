@@ -33,6 +33,11 @@
 #define GATT_MTU_REQ_MIN_LEN 2
 
 using base::StringPrintf;
+#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
+ extern tGATT_ATTR* find_attr_by_handle(tGATT_SVC_DB* p_db, uint16_t handle);
+extern void btif_dm_store_yardhold_device(const RawAddress& bdaddr);
+extern void btif_dm_add_device_whitelist(const RawAddress& bdaddr);
+#endif
 /*******************************************************************************
  *
  * Function         gatt_sr_enqueue_cmd
@@ -898,6 +903,25 @@ void gatts_process_write_req(tGATT_TCB& tcb, tGATT_SRV_LIST_ELEM& el,
   status = gatts_write_attr_perm_check(el.p_db, op_code, handle,
                                        sr_data.write_req.offset, p, len,
                                        sec_flag, key_size);
+
+#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
+
+  if(status  == GATT_WRITE_NOT_PERMIT)
+  {
+      tGATT_ATTR* p_attr = find_attr_by_handle(el.p_db, handle);
+      if(p_attr)
+          LOG(ERROR) << __func__<< "gatts_process_write_req:uuid len:" << p_attr->uuid.len;
+      if(p_attr->uuid.len == 0x02)
+          LOG(ERROR) << __func__<< "gatts_process_write_req:uuid val:" << p_attr->uuid.uu.uuid16 << ":" << p_attr->uuid.uu.uuid32;
+
+      //If characteristic is Alert level then add device to whitelist as part of yardhold usecase
+      if ((p_attr) && (p_attr->uuid.len == 0x02) && (p_attr->uuid.uu.uuid16 == 0x2A06))
+      {
+            btif_dm_store_yardhold_device(tcb.peer_bda);
+            btif_dm_add_device_whitelist(tcb.peer_bda);
+      }
+  }
+#endif
 
   if (status == GATT_SUCCESS) {
     trans_id = gatt_sr_enqueue_cmd(tcb, op_code, handle);

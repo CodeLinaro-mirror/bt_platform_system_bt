@@ -898,7 +898,7 @@ bt_status_t btif_in_fetch_ble_peer_irk(const RawAddress& remote_bd_addr, BT_OCTE
 
     //memcpy(irk, leKeyPid, BT_OCTET16_LEN);
     for(int i =(BT_OCTET16_LEN -1); i>= 0; --i)
-        irk[15-i] = leKeyPid[i];  
+        irk[15-i] = leKeyPid[i];
     return BT_STATUS_SUCCESS;
 }
 

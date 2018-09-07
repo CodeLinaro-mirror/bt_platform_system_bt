@@ -202,6 +202,7 @@ typedef struct {
 #define LPM_HOST_STATE_IND_LENGTH      2
 #define LPM_PAGE_SCAN_PARAMS_LENGTH    5
 #define LPM_BLE_SCAN_PARAMS_LENGTH     8
+#define LPM_SET_LE_ADV_PARAMS_LENGTH  17
 #endif
 /* This flag will be true if HCI_Inquiry is in progress */
 static bool btif_dm_inquiry_in_progress = false;
@@ -273,6 +274,14 @@ static void btif_dm_lpm_set_page_scan_params(void);
 static void btif_dm_remove_device_whitelist(const RawAddress& bdaddr);
 static void btif_dm_lpm_set_ble_scan_params(void);
 static void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringFlags, uint8_t* wakeSources, uint16_t* delay_to_sleep);
+
+typedef struct {
+  RawAddress bd_addr;
+  bool enableYardhold;
+  bool systemWentToSleep;
+} btif_yardhold_dev_t;
+
+btif_yardhold_dev_t btif_yardhold_dev;
 #endif
 
 /******************************************************************************
@@ -2595,7 +2604,7 @@ static void btif_config_lpm(void)
     UINT8_TO_STREAM (pp, wakeupFilteringFlags);
     UINT8_TO_STREAM (pp, wakeSources);
     UINT16_TO_STREAM (pp, delay_to_sleep);
-    // Not required to add Random address since we always support either 
+    // Not required to add Random address since we always support either
     // Public or RPA in which case Random address field will be zero.
 
     BTIF_TRACE_EVENT (" %s:Sending LPM Config down to controller",__FUNCTION__);
@@ -2803,10 +2812,10 @@ void btif_dm_get_bredr_linkkey(const RawAddress& remote_bd_addr, LINK_KEY link_k
     result = btif_in_fetch_bredr_linkkey(remote_bd_addr, link_key);
     BTIF_TRACE_DEBUG("Get Link Key for Device: %s: %s", remote_bd_addr.ToString().c_str(),
                                             result == BT_STATUS_SUCCESS ? "pass":"fail");
-    BTIF_TRACE_DEBUG("Link Key: %02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x", 
-                            link_key[0], link_key[1], link_key[2], link_key[3], 
-                            link_key[4], link_key[5], link_key[6], link_key[7], 
-                            link_key[8], link_key[9], link_key[10], link_key[11], 
+    BTIF_TRACE_DEBUG("Link Key: %02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x",
+                            link_key[0], link_key[1], link_key[2], link_key[3],
+                            link_key[4], link_key[5], link_key[6], link_key[7],
+                            link_key[8], link_key[9], link_key[10], link_key[11],
                             link_key[12], link_key[13], link_key[14], link_key[15]);
 }
 
@@ -2825,10 +2834,10 @@ void btif_dm_get_ble_peer_id_addr(const RawAddress& remote_bd_addr, RawAddress& 
     bt_status_t result;
 
     remote_id_addr = RawAddress::kEmpty;
-    
+
     result = btif_in_fetch_ble_peer_id_addr(remote_bd_addr, remote_id_addr);
 
-    BTIF_TRACE_DEBUG("%s: Get id addr for Device: %s: %s: id_addr: %s", __func__, 
+    BTIF_TRACE_DEBUG("%s: Get id addr for Device: %s: %s: id_addr: %s", __func__,
       remote_bd_addr.ToString().c_str(),result == BT_STATUS_SUCCESS ? "pass":"fail", remote_id_addr.ToString().c_str());
 }
 
@@ -2889,6 +2898,154 @@ void btif_dm_get_ble_ediv(const RawAddress& remote_bd_addr, uint16_t& ediv)
     BTIF_TRACE_DEBUG("ediv: %04x", ediv);
 }
 
+void btif_dm_store_yardhold_device(const RawAddress& bdaddr)
+{
+    btif_yardhold_dev.bd_addr = bdaddr;
+    btif_yardhold_dev.enableYardhold = TRUE;
+}
+
+void btif_dm_yardhold_wake_indication()
+{
+    bt_status_t status = BT_STATUS_SUCCESS;
+    BTIF_TRACE_EVENT("%s Sending indication to upper layers",__FUNCTION__);
+    HAL_CBACK(bt_hal_cbacks, upgrade_fw_yardhold_cb, status, "Upgrade FW");
+}
+
+/*******************************************************************************
+**
+** Function         btif_dm_lpm_set_le_adv_params_vsc_cback
+**
+** Description     Set LE advertisement params VSC Cback
+**
+** Returns          void
+**
+*******************************************************************************/
+void btif_dm_lpm_set_le_adv_params_vsc_cback(tBTM_VSC_CMPL *p_params)
+{
+    uint8_t status = 0xFF;
+    uint8_t *p;
+
+    BTIF_TRACE_DEBUG("%s", __FUNCTION__);
+
+    /* Check status of command complete event */
+    if ((p_params->opcode == HCI_VS_LPM_OPCODE) &&
+        (p_params->param_len > 0))
+    {
+        p = p_params->p_param_buf;
+        STREAM_TO_UINT8(status, p);
+    }
+
+    if (status == HCI_SUCCESS)
+    {
+        BTIF_TRACE_DEBUG("LPM set LE adv params Success");
+    }
+    else
+        BTIF_TRACE_ERROR("LPM set LE adv params Failed");
+}
+
+
+/*******************************************************************************
+**
+** Function         btif_dm_lpm_le_adv_params
+**
+** Description      set the LE advertisement params to be used in LPM
+**
+** Parameters:      None
+**
+** Returns          void
+**
+*******************************************************************************/
+void btif_dm_lpm_le_adv_params(const RawAddress& bdaddr)
+{
+    uint8_t           sub_op_code = 0x08;
+    uint16_t          adv_int_min = 0;
+    uint16_t          adv_int_max = 0;
+    uint8_t           adv_type = 0;
+    uint8_t           adv_filter_policy = 0;
+    uint8_t           own_addr_type = 0;
+    uint8_t           peer_addr_type = 0;
+    uint8_t           adv_chnl_map = 0x07;
+    uint8_t           adv_data_len = 0;
+
+    char conf[64];
+    const char* recv = stack_config_get_interface()->get_lpm_le_adv_params_configuration();
+    char* pch;
+    char* endptr;
+
+    own_addr_type = BTM_BleIsLocalPrivacyEnabled()? LPM_LOCAL_ADDR_RPA : LPM_LOCAL_ADDR_PUBLIC;
+    if(!stack_config_get_interface()->get_lpm_le_adv_params_configuration()) {
+        BTIF_TRACE_DEBUG ("%s: LPM ble adv params is not defined", __func__);
+        return;
+    }
+
+    strncpy(conf, recv, 64);
+    conf[63] = 0; // null terminate
+
+    if ((pch = strtok(conf, ",")) != NULL)
+        adv_int_min = (uint16_t) strtoul(pch, &endptr, 16);
+    else
+        return;
+    BTIF_TRACE_EVENT ("%s adv_int_min:0x%04x",__FUNCTION__, adv_int_min);
+
+    if ((pch = strtok(NULL, ",")) != NULL)
+        adv_int_max =  (uint16_t) strtoul(pch, &endptr, 16);
+    else
+           return;
+    BTIF_TRACE_EVENT ("%s adv_int_max:0x%04x",__FUNCTION__, adv_int_max);
+
+    if ((pch = strtok(NULL, ",")) != NULL)
+        adv_type =  (uint16_t) strtoul(pch, &endptr, 16);
+    else
+           return;
+    BTIF_TRACE_EVENT ("%s adv_int_max:0x%04x",__FUNCTION__, adv_type);
+
+    if ((pch = strtok(NULL, ",")) != NULL)
+        adv_filter_policy =  (uint16_t) strtoul(pch, &endptr, 16);
+    else
+           return;
+    BTIF_TRACE_EVENT ("%s adv_int_max:0x%04x",__FUNCTION__, adv_filter_policy);
+
+    if ((pch = strtok(NULL, ",")) != NULL)
+    {
+        adv_data_len = strlen(pch);
+        if(adv_data_len > 32)
+        {
+            BTIF_TRACE_DEBUG ("%s: adv_data length is more than 32", __func__);
+            return;
+        }
+    }
+    else
+           return;
+
+    uint8_t adv_data[adv_data_len];
+    for(int i = 0; i < adv_data_len;i++)
+        adv_data[i] = pch[i];
+
+    uint8_t           param[LPM_SET_LE_ADV_PARAMS_LENGTH + adv_data_len], *pp;
+    pp = param;
+    memset(param, 0, sizeof(param));
+
+    UINT8_TO_STREAM (pp, sub_op_code);
+    UINT16_TO_STREAM (pp, adv_int_min);
+    UINT16_TO_STREAM (pp, adv_int_max);
+    UINT8_TO_STREAM (pp, adv_type);
+    UINT8_TO_STREAM (pp, own_addr_type);
+
+    btif_dm_get_ble_peer_addr_type(bdaddr, peer_addr_type);
+    UINT8_TO_STREAM (pp, peer_addr_type);
+
+    BDADDR_TO_STREAM(pp,bdaddr);
+    UINT8_TO_STREAM (pp, adv_chnl_map);
+    UINT8_TO_STREAM (pp, adv_filter_policy);
+    UINT8_TO_STREAM (pp, adv_data_len);
+    for(int i = 0; i < adv_data_len; i++)
+        UINT8_TO_STREAM (pp, adv_data[i]);
+
+    BTM_VendorSpecificCommand(HCI_VS_LPM_OPCODE,
+                                     (LPM_SET_LE_ADV_PARAMS_LENGTH + adv_data_len), param, btif_dm_lpm_set_le_adv_params_vsc_cback);
+}
+
+
 /*******************************************************************************
 **
 ** Function         btif_dm_add_device_whitelist_vsc_cback
@@ -2916,6 +3073,8 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
     if (status == HCI_SUCCESS)
     {
         BTIF_TRACE_DEBUG("Adding device to whitelist is successful");
+        if(btif_yardhold_dev.enableYardhold == TRUE)
+            btif_dm_lpm_le_adv_params(btif_yardhold_dev.bd_addr);
     }
     else
         BTIF_TRACE_ERROR("Adding device to whitelist Failed");
@@ -2942,6 +3101,8 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     BT_OCTET8         rand;
     uint16_t          ediv;
     RawAddress        id_addr;
+    bool              isRpa = false;
+    uint8_t           ble_own_addr_type;
 
     /* Configuration paramters */
     uint8_t           wake_mode;
@@ -2960,13 +3121,14 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     UINT8_TO_STREAM (pp, sub_code);
 
     btif_dm_get_ble_peer_id_addr(bdaddr, id_addr);
-    /* Check if identity address is zero meaning public or static address 
-        then we could just provide the storage address as it is. 
+    /* Check if identity address is zero meaning public or static address
+        then we could just provide the storage address as it is.
         Otherwise in case of RPA, provide the identity address to the controller */
     if ((id_addr != RawAddress::kEmpty) && (id_addr != bdaddr))
     {
       BTIF_TRACE_EVENT("%s Device is a RPA based", __FUNCTION__);
       BDADDR_TO_STREAM(pp, id_addr);
+      isRpa = true;
     }
     else
     {
@@ -2978,7 +3140,7 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
 
     btif_lpm_config_params(&wake_mode, &wakeupFilteringFlags, &wakeSources, &delay_to_sleep);
 
-    // If source is BLE scan alone then skip fetching various keys (ltk, ...). 
+    // If source is BLE scan alone then skip fetching various keys (ltk, ...).
     // This is a firmware bug. Once that is fixed then this check can be removed.
     if (wakeSources != LPM_CONFIG_WAKE_SOURCE_BLE_SCAN) {
       memset(link_key, 0, sizeof(link_key));
@@ -2986,8 +3148,13 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
       ARRAY16_TO_STREAM(pp, link_key);
 
       btif_dm_get_ble_ltk(bdaddr, ltk);
-      btif_dm_get_ble_peer_irk(bdaddr, pirk);
-      btif_dm_get_ble_local_irk(lirk);
+      if (isRpa) {
+        btif_dm_get_ble_peer_irk(bdaddr, pirk);
+      }
+      ble_own_addr_type = BTM_BleIsLocalPrivacyEnabled()? LPM_LOCAL_ADDR_RPA : LPM_LOCAL_ADDR_PUBLIC;
+      if (LPM_LOCAL_ADDR_RPA == ble_own_addr_type) {
+        btif_dm_get_ble_local_irk(lirk);
+      }
       btif_dm_get_ble_rand(bdaddr,  rand);
       btif_dm_get_ble_ediv(bdaddr, ediv);
 
@@ -3059,8 +3226,8 @@ void btif_dm_remove_device_whitelist(const RawAddress& bdaddr)
     UINT8_TO_STREAM (pp, sub_code);
 
     btif_dm_get_ble_peer_id_addr(bdaddr, id_addr);
-    /* Check if identity address is zero meaning public or static address 
-        then we could just provide the storage address as it is. 
+    /* Check if identity address is zero meaning public or static address
+        then we could just provide the storage address as it is.
         Otherwise in case of RPA, provide the identity address to the controller */
     if ((id_addr != RawAddress::kEmpty) && (id_addr != bdaddr))
     {
@@ -3074,7 +3241,7 @@ void btif_dm_remove_device_whitelist(const RawAddress& bdaddr)
 
     btif_dm_get_ble_peer_addr_type(bdaddr, addr_type);
     UINT8_TO_STREAM (pp, addr_type);
-    
+
     BTM_VendorSpecificCommand (HCI_VS_LPM_OPCODE,
                                     LPM_DEL_DEV_INFO_LENGTH, param, btif_dm_remove_device_whitelist_vsc_cback);
 }
@@ -3107,7 +3274,7 @@ void btif_dm_sleep_wake_ind_vsc_cback(tBTM_VSC_CMPL *pCmplEvt, bool sleep)
     if (status == HCI_SUCCESS)
     {
         BTIF_TRACE_DEBUG("%s Indication successful", str);
-        
+
         if (sleep == TRUE)
         {
             if (property_set("qcom.bluetooth.hoststate", "sleep") < 0)
@@ -3176,6 +3343,8 @@ bt_status_t btif_dm_lpm_sleep_ind(bool isSleep)
 
     if(isSleep)
     {
+        if(btif_yardhold_dev.enableYardhold == TRUE)
+            btif_yardhold_dev.systemWentToSleep = TRUE;
         host_state = 0x01;  //SLEEP INDICATION
         UINT8_TO_STREAM (pp, host_state);
         BTM_VendorSpecificCommand(HCI_VS_LPM_OPCODE, LPM_HOST_STATE_IND_LENGTH,
@@ -3184,6 +3353,13 @@ bt_status_t btif_dm_lpm_sleep_ind(bool isSleep)
     else
     {
         host_state = 0x00;  //WAKE INDICATION
+        if((btif_yardhold_dev.enableYardhold == TRUE) && (btif_yardhold_dev.systemWentToSleep == TRUE))
+        {
+            btif_dm_yardhold_wake_indication();
+            btif_yardhold_dev.enableYardhold = FALSE;
+            btif_yardhold_dev.systemWentToSleep = FALSE;
+        }
+
         UINT8_TO_STREAM (pp, host_state);
         BTM_VendorSpecificCommand(HCI_VS_LPM_OPCODE, LPM_HOST_STATE_IND_LENGTH,
                                         param, btif_wake_ind_vsc_cback);
