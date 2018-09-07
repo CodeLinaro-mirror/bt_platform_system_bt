@@ -560,6 +560,19 @@ extern bool BTM_BleConfigPrivacy(bool enable);
 
 /*******************************************************************************
  *
+ * Function         BTM_BleIsLocalPrivacyEnabled
+ *
+ * Description      This function checks if privacy was enabled by the app.
+ *
+ * Parameters       None.
+ *
+ * Returns          bool    TRUE - privacy enabled (RPA); otherwise Public.
+ *
+ ******************************************************************************/
+extern bool BTM_BleIsLocalPrivacyEnabled(void);
+
+/*******************************************************************************
+ *
  * Function         BTM_BleLocalPrivacyEnabled
  *
  * Description        Checks if local device supports private address

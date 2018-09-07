@@ -426,6 +426,16 @@ static bt_status_t btif_in_fetch_bonded_device(const char* bdstr, int *p_dev_typ
   return BT_STATUS_SUCCESS;
 }
 
+bt_status_t btif_in_fetch_bredr_linkkey(const RawAddress& remote_bd_addr, LINK_KEY link_key)
+{
+  size_t size = sizeof(LINK_KEY);
+
+  if (!btif_config_get_bin(remote_bd_addr.ToString().c_str(), "LinkKey", (uint8_t*)link_key, &size)) {
+    return BT_STATUS_FAIL;
+  }
+  return BT_STATUS_SUCCESS;
+}
+
 /*******************************************************************************
  *
  * Function         btif_in_fetch_bonded_devices
@@ -822,6 +832,126 @@ bt_status_t btif_storage_is_device_bonded(RawAddress *remote_bd_addr) {
     return BT_STATUS_SUCCESS;
   else
     return BT_STATUS_FAIL;
+}
+
+bt_status_t btif_in_fetch_ble_peer_addr_type(const RawAddress& remote_bd_addr, uint8_t& addr_type)
+{
+    BT_OCTET32 leKeyPid;
+    size_t size = BT_OCTET32_LEN;
+
+    memset(leKeyPid,0,BT_OCTET32_LEN);
+    if (!btif_config_get_bin(remote_bd_addr.ToString().c_str(), "LE_KEY_PID", (uint8_t*)leKeyPid, &size)) {
+        return BT_STATUS_FAIL;
+    }
+
+    //First 16 bytes will be irk, next byte is addr_type
+    addr_type = leKeyPid[BT_OCTET16_LEN];
+
+    return BT_STATUS_SUCCESS;
+}
+
+/* Fetch aidentity address */
+bt_status_t btif_in_fetch_ble_peer_id_addr(const RawAddress& remote_bd_addr, RawAddress& remote_id_addr)
+{
+    BT_OCTET32 leKeyPid;
+    int i;
+    size_t size = BT_OCTET32_LEN;
+
+    memset(leKeyPid, 0, BT_OCTET32_LEN);
+    if (!btif_config_get_bin(remote_bd_addr.ToString().c_str(), "LE_KEY_PID", (uint8_t*)leKeyPid, &size)) {
+        return BT_STATUS_FAIL;
+    }
+
+    // First 16 bytes will be irk, next byte is addr_type, next 6 bytes are identity address */
+    i = BT_OCTET16_LEN + 1;
+    memcpy(remote_id_addr.address, leKeyPid + i, 6);
+
+    return BT_STATUS_SUCCESS;
+}
+
+bt_status_t btif_in_fetch_ble_ltk(const RawAddress& remote_bd_addr, BT_OCTET16 ltk)
+{
+    BT_OCTET32 leKeyPenc;
+    size_t size = BT_OCTET32_LEN;
+
+    memset(leKeyPenc,0,BT_OCTET32_LEN);
+    if (!btif_config_get_bin(remote_bd_addr.ToString().c_str(), "LE_KEY_PENC", (uint8_t*)leKeyPenc, &size)) {
+        return BT_STATUS_FAIL;
+    }
+
+    //memcpy(ltk, leKeyPenc, BT_OCTET16_LEN);
+    for(int i =(BT_OCTET16_LEN -1); i>= 0; --i)
+       ltk[15-i] = leKeyPenc[i];
+
+    return BT_STATUS_SUCCESS;
+}
+
+bt_status_t btif_in_fetch_ble_peer_irk(const RawAddress& remote_bd_addr, BT_OCTET16 irk)
+{
+    BT_OCTET32 leKeyPid;
+    size_t size = BT_OCTET32_LEN;
+
+    memset(leKeyPid,0,BT_OCTET32_LEN);
+    if (!btif_config_get_bin(remote_bd_addr.ToString().c_str(), "LE_KEY_PID", (uint8_t*)leKeyPid, &size)) {
+        return BT_STATUS_FAIL;
+  }
+
+    //memcpy(irk, leKeyPid, BT_OCTET16_LEN);
+    for(int i =(BT_OCTET16_LEN -1); i>= 0; --i)
+        irk[15-i] = leKeyPid[i];  
+    return BT_STATUS_SUCCESS;
+}
+
+bt_status_t btif_in_fetch_ble_local_irk(BT_OCTET16 irk)
+{
+    BT_OCTET32 leKeyPenc;
+    size_t size = BT_OCTET32_LEN;
+
+    memset(leKeyPenc,0,BT_OCTET32_LEN);
+    if (!btif_config_get_bin("Adapter", "LE_LOCAL_KEY_IRK", (uint8_t*)leKeyPenc, &size)) {
+        return BT_STATUS_FAIL;
+  }
+
+    //memcpy(irk, leKeyPenc, BT_OCTET16_LEN);
+    for(int i =(BT_OCTET16_LEN -1); i>= 0; --i)
+        irk[15-i] = leKeyPenc[i];
+    return BT_STATUS_SUCCESS;
+}
+
+bt_status_t btif_in_fetch_ble_rand(const RawAddress& remote_bd_addr, BT_OCTET8 rand)
+{
+    BT_OCTET32 leKeyPenc;
+    size_t size = BT_OCTET32_LEN;
+
+    memset(leKeyPenc,0,BT_OCTET32_LEN);
+    if (!btif_config_get_bin(remote_bd_addr.ToString().c_str(), "LE_KEY_PENC", (uint8_t*)leKeyPenc, &size)) {
+        return BT_STATUS_FAIL;
+  }
+
+    //First 16 bytes will be ltk, next 8 bytes will be rand
+    //memcpy(rand,  (leKeyPenc +BT_OCTET16_LEN), BT_OCTET8_LEN);
+    for(int i =(BT_OCTET16_LEN + BT_OCTET8_LEN -1); i>= BT_OCTET16_LEN; --i)
+        rand[23-i] = leKeyPenc[i];
+    return BT_STATUS_SUCCESS;
+}
+
+bt_status_t btif_in_fetch_ble_ediv(const RawAddress& remote_bd_addr, uint16_t& ediv)
+{
+    BT_OCTET32 leKeyPenc;
+    size_t size = BT_OCTET32_LEN;
+
+    memset(leKeyPenc,0,BT_OCTET32_LEN);
+    if (!btif_config_get_bin(remote_bd_addr.ToString().c_str(), "LE_KEY_PENC", (uint8_t*)leKeyPenc, &size)) {
+        return BT_STATUS_FAIL;
+  }
+
+  BTIF_TRACE_DEBUG("btif_in_fetch_ble_ediv- ediv[0]:%02x  ediv[1]:%02x", leKeyPenc[BT_OCTET16_LEN + BT_OCTET8_LEN], leKeyPenc[BT_OCTET16_LEN + BT_OCTET8_LEN + 1]);
+  //First 16 bytes will be ltk, next 8 bytes will be rand, next 2 bytes will be ediv
+  //ediv =( leKeyPenc[BT_OCTET16_LEN + BT_OCTET8_LEN] << 8) + leKeyPenc[BT_OCTET16_LEN + BT_OCTET8_LEN + 1];
+  ediv = ( leKeyPenc[BT_OCTET16_LEN + BT_OCTET8_LEN + 1] << 8) + leKeyPenc[BT_OCTET16_LEN + BT_OCTET8_LEN];
+  BTIF_TRACE_DEBUG("btif_in_fetch_ble_ediv:%d",ediv);
+
+  return BT_STATUS_SUCCESS;
 }
 
 /*******************************************************************************

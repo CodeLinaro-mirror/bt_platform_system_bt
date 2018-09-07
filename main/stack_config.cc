@@ -31,6 +31,11 @@ const char* PTS_LE_CONN_UPDATED_DISABLED = "PTS_DisableConnUpdates";
 const char* PTS_DISABLE_SDP_LE_PAIR = "PTS_DisableSDPOnLEPair";
 const char* PTS_SMP_PAIRING_OPTIONS_KEY = "PTS_SmpOptions";
 const char* PTS_SMP_FAILURE_CASE_KEY = "PTS_SmpFailureCase";
+//LPM ++
+const char *LPM_SLEEP_WAKEUP_CONFIG_KEY = "LMP_WAKEUP_CONFIG";
+const char *LPM_PAGE_SCAN_PARAMS_KEY = "LPM_PAGE_SCAN_PARAMS";
+const char *LPM_BLE_SCAN_PARAMS_KEY = "LPM_BLE_SCAN_PARAMS";
+//LPM --
 
 static config_t* config;
 
@@ -101,6 +106,17 @@ static int get_pts_smp_failure_case(void) {
                         PTS_SMP_FAILURE_CASE_KEY, 0);
 }
 
+//LPM ++
+static const char *get_lpm_sleep_wake_configuration(void) {
+  return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_SLEEP_WAKEUP_CONFIG_KEY, NULL);
+}
+static const char *get_lpm_page_scan_configuration(void) {
+  return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_PAGE_SCAN_PARAMS_KEY, NULL);
+}
+static const char *get_lpm_ble_scan_configuration(void) {
+  return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_BLE_SCAN_PARAMS_KEY, NULL);
+}
+//LPM --
 static config_t* get_all(void) { return config; }
 
 const stack_config_t interface = {get_trace_config_enabled,
@@ -109,6 +125,12 @@ const stack_config_t interface = {get_trace_config_enabled,
                                   get_pts_crosskey_sdp_disable,
                                   get_pts_smp_options,
                                   get_pts_smp_failure_case,
-                                  get_all};
+                                  get_all,
+                                  //LPM ++
+                                  get_lpm_sleep_wake_configuration,
+                                  get_lpm_page_scan_configuration,
+                                  get_lpm_ble_scan_configuration
+                                  //LPM --
+                                  };
 
 const stack_config_t* stack_config_get_interface(void) { return &interface; }

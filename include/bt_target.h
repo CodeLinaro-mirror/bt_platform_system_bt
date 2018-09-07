@@ -1528,4 +1528,8 @@ single PDU.
 
 #include "bt_trace.h"
 
+/* Enable/Disable LPM SLEEP WAKEUP Feature*/
+#ifndef LPM_SLEEP_WAKEUP
+#define LPM_SLEEP_WAKEUP TRUE
+#endif
 #endif /* BT_TARGET_H */

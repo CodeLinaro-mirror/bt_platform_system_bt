@@ -33,6 +33,11 @@ typedef struct {
   const char* (*get_pts_smp_options)(void);
   int (*get_pts_smp_failure_case)(void);
   config_t* (*get_all)(void);
+  //LPM ++
+  const char* (*get_lpm_sleep_wake_configuration)(void);
+  const char* (*get_lpm_page_scan_configuration)(void);
+  const char* (*get_lpm_ble_scan_configuration)(void);
+  //LPM --
 } stack_config_t;
 
 const stack_config_t* stack_config_get_interface(void);
