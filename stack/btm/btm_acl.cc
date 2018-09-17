@@ -566,6 +566,12 @@ bool IsHighQualityCodecSelected(const RawAddress& remote_bd_addr) {
   if (btif_av_is_device_connected(remote_bd_addr)) {
     A2dpCodecConfig* current_codec = bta_av_get_a2dp_current_codec();
     btav_a2dp_codec_config_t codec_config;
+
+    if(current_codec == NULL)
+    {
+        BTM_TRACE_DEBUG("%s: No high quality codec, so returning false", __func__);
+        return false;
+    }
     codec_config = current_codec->getCodecConfig();
 
     //get the current codec config, so that we can get the codec type.
