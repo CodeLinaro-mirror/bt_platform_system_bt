@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <cutils/properties.h>
 
 #include "bt_types.h"
 #include "bt_utils.h"
@@ -42,8 +43,15 @@
 #include "osi/include/thread.h"
 
 #include "gatt_int.h"
+#include "include/stack_config.h"
+#include "stack_config.h"
 
+#ifndef UINT8
+#define UINT8 uint8_t
+#endif
 extern thread_t* bt_workqueue_thread;
+extern void btif_hci_vs_event_handler(UINT8 evt_len, UINT8* p)	;
+extern bt_status_t btif_set_host_llr_param(uint16_t host_scan_interval);
 
 /******************************************************************************/
 /*               L O C A L    D A T A    D E F I N I T I O N S                */
@@ -61,11 +69,18 @@ extern thread_t* bt_workqueue_thread;
 #define BTM_INFO_TIMEOUT 5 /* 5 seconds for info response */
 
 /******************************************************************************/
+typedef enum {
+    BTIF_FW_ERR_LOGGING_DISABLE = 0,
+    BTIF_FW_ERR_LOGGING_ENABLE,
+    BTIF_FW_ERR_LOGGING_SERIAL_FLASH_ERR,
+    BTIF_FW_ERR_LOGGING_SSBI_ERR
+} error_logging_type_t;
 /*            L O C A L    F U N C T I O N     P R O T O T Y P E S            */
 /******************************************************************************/
 
 static void btm_decode_ext_features_page(uint8_t page_number,
                                          const BD_FEATURES p_features);
+bool enable_fw_errlog_test = false;
 
 /*******************************************************************************
  *
@@ -102,6 +117,14 @@ void btm_dev_init(void) {
       ESCO_PKT_TYPES_MASK_HV1 + ESCO_PKT_TYPES_MASK_HV2 +
       ESCO_PKT_TYPES_MASK_HV3 + ESCO_PKT_TYPES_MASK_EV3 +
       ESCO_PKT_TYPES_MASK_EV4 + ESCO_PKT_TYPES_MASK_EV5;
+  BTM_RegisterForVSEvents(btif_hci_vs_event_handler, TRUE);
+  char value[PROPERTY_VALUE_MAX];
+  property_get("persist.bluetooth.critical_errors", value, "false");
+  if(strcmp(value, "true") == 0) {
+    enable_fw_errlog_test = true;
+    BTM_TRACE_DEBUG("%s Sending llrparam", __FUNCTION__);
+    btif_set_host_llr_param(BTIF_FW_ERR_LOGGING_ENABLE);
+  }
 }
 
 /*******************************************************************************

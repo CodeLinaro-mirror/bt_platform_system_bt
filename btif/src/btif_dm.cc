@@ -100,6 +100,7 @@
 
 #define PROPERTY_PRODUCT_MODEL "ro.product.model"
 #define DEFAULT_LOCAL_NAME_MAX 31
+#define BTIF_TEST_LPM_CRASHDUMP 1
 #if (DEFAULT_LOCAL_NAME_MAX > BTM_MAX_LOC_BD_NAME_LEN)
 #error "default btif local name size exceeds stack supported length"
 #endif
@@ -115,6 +116,7 @@
 #define ENCRYPTED_LE 4
 
 #define INVALID_MANUFACTURER 0
+#define HCI_VS_DEBUG_CMD 0xfc0c
 
 typedef struct {
   bt_bond_state_t state;
@@ -2700,6 +2702,24 @@ static void btif_dm_lpm_set_page_scan_params(void)
                                     LPM_PAGE_SCAN_PARAMS_LENGTH, param, btif_dm_lpm_set_page_scan_vsc_cback);
 }
 
+#ifdef BTIF_TEST_LPM_CRASHDUMP
+static void btif_dm_lpm_crashdump_vsc_cback(tBTM_VSC_CMPL *p_params)
+{
+    BTIF_TRACE_EVENT("[...%s...]", __FUNCTION__);
+    if ((p_params->opcode == HCI_VS_DEBUG_CMD) &&
+	(p_params->param_len > 0))
+    {
+	BTIF_TRACE_EVENT("[...%s...] opcode= %x subopcode = %x\n",
+			__FUNCTION__,
+			p_params->opcode,
+			p_params->p_param_buf[0]);
+    }
+    else
+    {
+	BTIF_TRACE_ERROR("CRASHDUMP VSC : FAILURE");
+    }
+}
+#endif
 /*******************************************************************************
 **
 ** Function         btif_dm_lpm_set_ble_scan_vsc_cback
@@ -2728,6 +2748,20 @@ void btif_dm_lpm_set_ble_scan_vsc_cback(tBTM_VSC_CMPL *p_params)
     {
         BTIF_TRACE_DEBUG("LPM SET BLE Scan param Success");
         btif_dm_lpm_set_ble_conn_params();
+
+#ifdef BTIF_TEST_LPM_CRASHDUMP
+
+        char value[PROPERTY_VALUE_MAX];
+	property_get("persist.bluetooth.crashdump", value, "false");
+        if(strcmp(value, "true") == 0) {
+	    LOG_INFO(LOG_TAG, "TEST_LPM_CRASHDUMP");
+            uint8_t param = 0x26;
+            BTM_VendorSpecificCommand(HCI_VS_DEBUG_CMD, 
+				  0x01, 
+				  &param, btif_dm_lpm_crashdump_vsc_cback);
+        }
+#endif
+
     }
     else
         BTIF_TRACE_ERROR("LPM SET BLE Scan param Failed");

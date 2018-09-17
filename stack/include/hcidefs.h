@@ -381,6 +381,11 @@
 #define HCI_LE_EXTENDED_CREATE_CONNECTION (0x0043 | HCI_GRP_BLE_CMDS)
 #define HCI_BLE_SET_PRIVACY_MODE (0x004E | HCI_GRP_BLE_CMDS)
 
+#define HCI_VSC_LOG_ERRORS_OPCODE                 0xFC17	
+#define HCI_VSC_LOG_ERRORS_SUB_OPCODE             0x02
+#define HCI_VSE_LINK_ERROR_SUB_EVENT              0x20	
+#define HCI_VSE_CRITICAL_ERROR_SUB_EVENT          0x21
+#define LINK_ERROR_INFO_LENGTH                    0x0E 
 /* LE Get Vendor Capabilities Command OCF */
 #define HCI_BLE_VENDOR_CAP_OCF (0x0153 | HCI_GRP_VENDOR_SPECIFIC)
 
@@ -427,6 +432,11 @@
 
 /* subcode for VOIP Network Wifi */
 #define HCI_VSC_SUBCODE_VOIP_NETWORK_WIFI               0x01
+typedef struct {
+#define HCI_VSC_MAX_LEN 512
+	unsigned char sub_opcode;
+	unsigned char buf[HCI_VSC_MAX_LEN];
+} tHCI_VSC_NPL;
 
 /* subcode for multi adv feature */
 #define BTM_BLE_MULTI_ADV_SET_PARAM 0x01

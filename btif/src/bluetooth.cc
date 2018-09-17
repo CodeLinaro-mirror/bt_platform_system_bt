@@ -115,6 +115,7 @@ extern btrc_interface_t* btif_rc_ctrl_get_interface();
 /*SDP search client*/
 extern btsdp_interface_t* btif_sdp_get_interface();
 
+extern bt_status_t btif_set_host_llr_param(uint16_t host_scan_interval);
 #ifdef WIPOWER_SUPPORTED
 extern wipower_interface_t *get_wipower_interface();
 #endif

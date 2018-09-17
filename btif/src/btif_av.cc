@@ -25,7 +25,7 @@
 
 #include <base/logging.h>
 #include <string.h>
-
+#include <cutils/properties.h>
 #include <hardware/bluetooth.h>
 #include <hardware/bt_av.h>
 #include <hardware/bt_rc.h>
@@ -49,6 +49,7 @@
 #include "btif/include/btif_a2dp_source.h"
 #include "device/include/interop.h"
 #include "device/include/controller.h"
+#include "hcidefs.h"
 
 extern bool isDevUiReq;
 bool isBitRateChange = false;
@@ -56,6 +57,12 @@ bool isBitsPerSampleChange = false;
 static int reconfig_a2dp_param_id = 0;
 static int reconfig_a2dp_param_val = 0;
 
+#ifndef UINT8
+#define UINT8 uint8_t
+#endif
+extern bool enable_fw_errlog_test ;
+extern void btif_hci_vs_event_handler(UINT8 evt_len, UINT8* p)	;
+extern bt_status_t btif_set_host_llr_param(uint16_t host_scan_interval);
 /*****************************************************************************
  *  Constants & Macros
  *****************************************************************************/
@@ -3169,6 +3176,15 @@ static bt_status_t src_connect_sink(RawAddress* bd_addr) {
 static bt_status_t sink_connect_src(RawAddress* bd_addr) {
   BTIF_TRACE_EVENT("%s", __func__);
   CHECK_BTAV_INIT();
+
+  char value[PROPERTY_VALUE_MAX];
+  property_get("persist.bluetooth.critical_errors", value, "false");
+
+  if(strcmp(value, "true") == 0) {
+    enable_fw_errlog_test = true;
+    BTIF_TRACE_EVENT("%s Enabling LOGGING", __func__);
+    btif_set_host_llr_param(0x01);
+  }
 
   return btif_queue_connect(UUID_SERVCLASS_AUDIO_SINK, bd_addr, connect_int);
 }

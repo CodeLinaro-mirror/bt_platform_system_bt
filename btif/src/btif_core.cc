@@ -41,6 +41,11 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <memory>
 
 #include "bt_common.h"
 #include "bt_utils.h"
@@ -57,6 +62,8 @@
 #include "btif_uid.h"
 #include "btif_util.h"
 #include "btu.h"
+#include "btm_int.h"
+#include "btm_int_types.h"
 #include "device/include/controller.h"
 #include "osi/include/fixed_queue.h"
 #include "osi/include/future.h"
@@ -79,6 +86,36 @@
 #endif  // defined(OS_GENERIC)
 #endif  // BTE_DID_CONF_FILE
 #define MAX_JNI_WORKQUEUE_COUNT    (1024)
+#ifndef UINT8
+#define UINT8 uint8_t
+#endif
+
+#ifndef UINT16
+#define UINT16 uint16_t
+#endif
+
+#ifndef UINT32
+#define UINT32 uint16_t
+#endif
+
+#ifndef BOOLEAN
+#define BOOLEAN bool
+#endif
+
+#define LOG_PATH            "/data/misc/bluetooth/logs"		
+#define ERR_LOG_FPATH       "/data/misc/bluetooth/logs/bt_fw_err.log"	
+#define OLD_ERR_LOG_FPATH   "/data/misc/bluetooth/logs/old_bt_fw_err.log"	
+
+#define MAX_FWERR_LOG_SIZE          (1024 * 1024 * 5)
+#define LINK_ERR_REC_LEN            (14)	
+#define MAX_TIME_STAMP_LEN          (20)	
+#define MAX_REM_BDA_STR_LEN         (24)	
+#define MAX_ERR_STR_LEN             (512)	
+#define MAX_CRIT_ERR_STR_LEN        (72)	
+#define MAX_CRIT_ERR_SUB_STR_LEN    (25)	
+#define LOG_ERR_CRIT_BUFFER_FAILURE (1)	
+#define LOG_ERR_CRIT_SFLASH_FAILURE (2)	
+#define LOG_ERR_CRIT_SSBI_FAILURE   (3)
 /*******************************************************************************
  *  Local type definitions
  ******************************************************************************/
@@ -110,11 +147,24 @@ typedef enum {
   BTIF_CORE_STATE_DISABLING
 } btif_core_state_t;
 
+typedef enum {
+    BTIF_FW_ERR_LOGGING_DISABLE = 0,
+    BTIF_FW_ERR_LOGGING_ENABLE,
+    BTIF_FW_ERR_LOGGING_SERIAL_FLASH_ERR,
+    BTIF_FW_ERR_LOGGING_SSBI_ERR
+} error_logging_type_t;
+
 /*******************************************************************************
  *  Static variables
  ******************************************************************************/
 
 static tBTA_SERVICE_MASK btif_enabled_services = 0;
+static int fwerr_log_fh    = -1;
+static uint32_t   fwerr_log_fsize = 0;
+static const char link_err_str[] ="LINK-ERR";	
+static const char crit_err_str[] ="CRITICAL-ERR";	
+static const char bredr_conh[]   ="BREDR-CONH";	
+static const char err_log_fname[]="bt_fw_err.log";
 
 /*
  * This variable should be set to 1, if the Bluedroid+BTIF libraries are to
@@ -135,6 +185,9 @@ base::RunLoop* jni_run_loop = NULL;
  ******************************************************************************/
 static void btif_jni_associate();
 static void btif_jni_disassociate();
+static bt_status_t btif_config_fw_error_logging(uint8_t mode);
+static void btif_handle_critical_error_event(UINT8 *p, UINT8 evt_len);
+static void btif_handle_link_error_event(UINT8 *p, UINT8 evt_len);
 
 /* sends message to btif task */
 static void btif_sendmsg(void* p_msg);
@@ -143,11 +196,17 @@ static void btif_sendmsg(void* p_msg);
  *  Externs
  ******************************************************************************/
 extern fixed_queue_t* btu_hci_msg_queue;
+extern BOOLEAN enable_fw_errlog_test;
+extern tBTM_CB btm_cb;
+void btif_hci_logerr_vsc_cback(tBTM_VSC_CMPL *p_params);
+bt_status_t btif_set_host_llr_param(uint16_t host_scan_interval);
 
 void btif_dm_execute_service_request(uint16_t event, char* p_param);
 #ifdef BTIF_DM_OOB_TEST
 void btif_dm_load_local_oob(void);
 #endif
+
+void btif_hci_vs_event_handler(UINT8 evt_len, UINT8* p)	;
 
 /*******************************************************************************
  *
@@ -344,6 +403,126 @@ void run_message_loop(UNUSED_ATTR void* context) {
   jni_run_loop = NULL;
 
   LOG_INFO(LOG_TAG, "%s finished", __func__);
+}
+
+void fwerr_log_file_close(void)	
+{	
+    BTIF_TRACE_DEBUG("%s enter", __FUNCTION__);	
+
+    if ( fwerr_log_fh != -1 )	
+    {	
+        close(fwerr_log_fh);	
+        fwerr_log_fh = -1;	
+    }	
+    BTIF_TRACE_DEBUG("%s exit", __FUNCTION__);	
+}	
+int fwerr_log_file_open(void)	
+{	
+    struct DIR* p_dir;	
+    struct dirent* p_dirent;	
+    int file_found = 0;	
+    BTIF_TRACE_DEBUG("%s enter", __FUNCTION__);	
+    p_dir = opendir(LOG_PATH);
+    if ( p_dir == NULL )	
+    {	
+        BTIF_TRACE_ERROR("Unable to open the Dir entry - %s \n",LOG_PATH);	
+        fwerr_log_fh = -1;	
+        return -1;	
+    }	
+    while ((p_dirent = readdir(p_dir)) != NULL)	
+    {	
+        int ret;	
+        if ((ret = strncmp(p_dirent->d_name, err_log_fname, strlen(err_log_fname))) == 0)	
+        {	
+            BTIF_TRACE_DEBUG("Info::log file(%s) already present \n",err_log_fname);	
+            file_found = 1;	
+            break;	
+        }	
+    }	
+    closedir(p_dir);	
+    if ( file_found )	
+    {	
+        struct stat st;	
+        if (stat(ERR_LOG_FPATH, &st) == 0)	
+        {	
+           fwerr_log_fsize = (uint32_t)st.st_size;	
+        }	
+        else	
+        {	
+            BTIF_TRACE_ERROR("Error getting existing file(%s) size\n", ERR_LOG_FPATH);	
+            fwerr_log_fsize = 0;	
+        }	
+        BTIF_TRACE_DEBUG("Opening existing file: %s\n", ERR_LOG_FPATH);	
+    }	
+    else	
+    {	
+        fwerr_log_fsize = 0;	
+        BTIF_TRACE_DEBUG("Creating file: %s\n", ERR_LOG_FPATH);	
+    }	
+    fwerr_log_fh = open(ERR_LOG_FPATH, 	
+                        O_WRONLY|O_CREAT|O_APPEND, 
+                       S_IRUSR|S_IWUSR|S_IRGRP|S_IWGRP|S_IROTH);	
+    if (fwerr_log_fh == -1)	
+    {	
+        BTIF_TRACE_ERROR("Unable to open log file %s \n", ERR_LOG_FPATH);	
+        return -1;	
+    }	
+    BTIF_TRACE_DEBUG("%s exit", __FUNCTION__);	
+    return 0;	
+}	
+tACL_CONN* getAclConnPtr(UINT8 conn_handle)	
+{	
+    UINT8   acl_index    = 0;	
+    tACL_CONN   *pAclCon = NULL;	
+    BTIF_TRACE_DEBUG("%s enter", __FUNCTION__);	
+    acl_index = btm_handle_to_acl_index(conn_handle);	
+    if (acl_index < MAX_L2CAP_LINKS)	
+    {	
+	pAclCon = &btm_cb.acl_db[acl_index];
+    }	
+    else	
+    {	
+	 BTIF_TRACE_ERROR("%s didn't find acl conn Ptr for conn handle: 0x%2x", __FUNCTION__, 
+			  conn_handle);	
+    }	
+    BTIF_TRACE_DEBUG("%s exit", __FUNCTION__);	
+    return pAclCon;
+}	
+void getTimeStamp(char *pTimeStamp)	
+{	
+    time_t t;	
+    struct tm* timeInfo;	
+    time(&t);	
+    timeInfo = localtime(&t);	
+    strftime(pTimeStamp, MAX_TIME_STAMP_LEN, "%Y-%m-%d %H:%M:%S", timeInfo);	
+}
+void btif_hci_vs_event_handler(UINT8 evt_len, UINT8* p)	
+{	
+    UINT8 vs_sub_event;	
+    STREAM_TO_UINT8(vs_sub_event, p);	
+    BTIF_TRACE_EVENT("%s: vendor Specific sub event:0x%2x", __func__, vs_sub_event);	
+    switch (vs_sub_event)	
+    {	
+    case HCI_VSC_LOG_ERRORS_SUB_OPCODE:	
+    {	
+	 BTIF_TRACE_EVENT("EVENT::HCI_VSC_LOG_ERRORS_SUB_OPCODE -LOG ERRORS ENABLED / DISABLED");	
+    }	
+    break;	
+    case HCI_VSE_LINK_ERROR_SUB_EVENT:	
+    {	
+	 BTIF_TRACE_EVENT("%s processing link error event", __FUNCTION__);	
+	 btif_handle_link_error_event(p, evt_len -1 );	
+    }	
+    break;	
+    case HCI_VSE_CRITICAL_ERROR_SUB_EVENT:	
+    {	
+	 BTIF_TRACE_EVENT("%s processing critical error event", __FUNCTION__);	
+	 btif_handle_critical_error_event(p, evt_len -1 );	
+    }	
+    break;	
+    default:	
+        break;	
+    }	
 }
 /*******************************************************************************
  *
@@ -1259,4 +1438,313 @@ static void btif_jni_disassociate() {
   BTIF_TRACE_DEBUG("%s Disassociating thread from JVM", __func__);
   HAL_CBACK(bt_hal_cbacks, thread_evt_cb, DISASSOCIATE_JVM);
   bt_hal_cbacks = NULL;
+}
+#define DEBUG_LOG_ERROR	
+
+#ifdef DEBUG_LOG_ERROR	
+void print_recvd_data(UINT8* pData, UINT16 len)	
+{	
+    UINT16 i;	
+    BTIF_TRACE_DEBUG("\n ##--BEGIN--RECEIVED-DATA-----##\n");	
+    for(i=0; i<len ;i++)	
+    {	
+        BTIF_TRACE_DEBUG("[DEBUG]::Data[%d]=0x%2X\n",i,pData[i]);	
+    }	
+    BTIF_TRACE_DEBUG(" ##--END--RECEIVED-DATA-----##\n");	
+}	
+#endif	
+
+void btif_handle_link_error_event(UINT8 *p, UINT8 evt_len)	
+{	
+    BTIF_TRACE_DEBUG("%s enter", __FUNCTION__);	
+
+#ifdef DEBUG_LOG_ERROR	
+    {	
+        UINT16 l = evt_len;	
+        BTIF_TRACE_DEBUG("\n\nLink-Error-Event\n");	
+        print_recvd_data(p, l);	
+    }	
+#endif	
+
+    if( -1 == fwerr_log_fh )	
+    {	
+        int ret = fwerr_log_file_open();	
+
+        if( 0 != ret)	
+        {	
+            BTIF_TRACE_ERROR("Error opening file\n");	
+            return;	
+        }	
+    }	
+
+    if( NULL != p )	
+    {	
+        UINT8   length      = 0;	
+        UINT8   num_handles = 0;	
+        UINT16  conn_handle = 0;	
+        UINT32  hec         = 0;	
+        UINT32  crc         = 0;	
+        UINT32  fec         = 0;	
+        UINT16  err_str_len = 0;	
+        UINT8 i;	
+
+        char    rem_bda_str[MAX_REM_BDA_STR_LEN];	
+        char    err_str[MAX_ERR_STR_LEN];	
+        char    time_stamp[MAX_TIME_STAMP_LEN];	
+        BD_NAME rem_bdname;	
+        tACL_CONN* pAclConn = NULL;	
+        bt_property_t remote_property;	
+        bt_status_t status;	
+        length      = evt_len;	
+        num_handles = length / LINK_ERR_REC_LEN;	
+        BTIF_TRACE_DEBUG("Length=%d, Num Connection Handles=%d\n",length, num_handles);	
+        if ( (length % LINK_ERR_REC_LEN) != 0 )	
+        {	
+            BTIF_TRACE_ERROR("Error:: Invalid Length(%d)\n",length);	
+        }	
+        for ( i = 0; i < num_handles ; i++ )	
+        {	
+            STREAM_TO_UINT16(conn_handle, p);	
+            STREAM_TO_UINT32(hec, p);	
+            STREAM_TO_UINT32(crc, p);	
+            STREAM_TO_UINT32(fec, p);	
+            memset(rem_bda_str,0,MAX_REM_BDA_STR_LEN);	
+            memset(rem_bdname,0,BD_NAME_LEN+1);	
+            memset(err_str,0,MAX_ERR_STR_LEN);	
+            pAclConn = getAclConnPtr(conn_handle);	
+            if ( NULL != pAclConn )	
+            {	
+                sprintf(rem_bda_str, "%2.2X:%2.2X:%2.2X:%2.2X:%2.2X:%2.2X",	
+                        (pAclConn->remote_addr.ToString())[0],	
+                        (pAclConn->remote_addr.ToString())[1],	
+                        (pAclConn->remote_addr.ToString())[2],	
+                        (pAclConn->remote_addr.ToString())[3],	
+                        (pAclConn->remote_addr.ToString())[4],	
+                        (pAclConn->remote_addr.ToString())[5]);	
+                memset(&remote_property, 0, sizeof(remote_property));	
+                remote_property.type = BT_PROPERTY_BDNAME;	
+                remote_property.val  = (void*)rem_bdname;	
+                remote_property.len  = sizeof(rem_bdname);	
+                status = btif_storage_get_remote_device_property(
+				      &pAclConn->remote_addr,	
+				      &remote_property);
+                if(status != BT_STATUS_SUCCESS)	
+                {	
+                    BTIF_TRACE_ERROR("Unable to get remote device name\n");	
+                }	
+                getTimeStamp(time_stamp);	
+#if BLE_INCLUDED == TRUE 	
+                if( pAclConn->is_le_link ) /* LE connection */	
+                {	
+                    BTIF_TRACE_DEBUG("BLE Connection handle 0x%2x\n",conn_handle);	
+                    sprintf(err_str,	
+                            "[%s] [%s] [%s:%hu] [%s:%u] [%s:%s]  [%s:%s]\n",	
+                            time_stamp,link_err_str,	
+                            ble_conh,conn_handle,	
+                            "CRC",crc,	
+                            "BDADDR",rem_bda_str,	
+                            "BDNAME",rem_bdname);	
+                }	
+                else /* BR-EDR connection */	
+#endif	
+                {	
+                    BTIF_TRACE_DEBUG("BREDR Connection handle 0x%2x\n",conn_handle);	
+                    sprintf(err_str,	
+                            "[%s] [%s] [%s:%hu] [%s:%u]  [%s:%u]  [%s:%u] [%s:%s]  [%s:%s]\n",	
+                            time_stamp,link_err_str,	
+                            bredr_conh,conn_handle,	
+                            "HEC",hec,	
+                            "CRC",crc,	
+                            "FEC",fec,	
+                            "BDADDR",rem_bda_str,	
+                            "BDNAME",rem_bdname);	
+                }	
+            }	
+            else /* pAclConn is NULL */	
+            {	
+                BTIF_TRACE_ERROR("\n ERROR::Invalid connection handle %d(dec)\n",conn_handle);	
+            }	
+            if ( fwerr_log_fsize > MAX_FWERR_LOG_SIZE )	
+            {	
+                int status = 0;	
+                close(fwerr_log_fh);	
+                fwerr_log_fh = -1;	
+                status = rename(ERR_LOG_FPATH,OLD_ERR_LOG_FPATH);	
+                if(status != 0 )	
+                {	
+                    BTIF_TRACE_ERROR("ERROR: bt_fw_err.log Rename operation failed\n");	
+                }	
+                if (fwerr_log_file_open() != 0)	
+                {	
+                    return ;	
+                }	
+            }	
+            err_str_len      = strlen(err_str);	
+            fwerr_log_fsize += err_str_len;	
+            BTIF_TRACE_DEBUG("DEBUG: Writing line of length(%hu)to bt_fw_err.log \n",err_str_len);	
+            write(fwerr_log_fh, err_str, err_str_len);	
+        }	
+    }	
+    else	
+    {	
+        BTIF_TRACE_ERROR("ERROR: Invalid(NULL) Event Buffer pointer");	
+    }	
+    BTIF_TRACE_DEBUG("%s exit", __FUNCTION__);	
+}	
+void btif_handle_critical_error_event(UINT8 *p, UINT8 evt_len)	
+{	
+    BTIF_TRACE_DEBUG("%s enter", __FUNCTION__);	
+#ifdef DEBUG_LOG_ERROR	
+    {	
+        UINT16 l = evt_len;	
+        BTIF_TRACE_DEBUG("\n\nCritical-Error-Event\n");	
+        print_recvd_data(p, l);	
+    }	
+#endif	
+    if( -1 == fwerr_log_fh )	
+    {	
+        int ret = fwerr_log_file_open();	
+        if( 0 != ret)	
+        {	
+            BTIF_TRACE_ERROR("Error opening file\n");	
+            return;	
+        }	
+    }	
+    if( NULL != p )	
+    {	
+        UINT16  critical_err = 0;	
+        UINT16  err_str_len = 0;	
+        char    err_str[MAX_CRIT_ERR_STR_LEN];	
+        char    crit_errstr[MAX_CRIT_ERR_SUB_STR_LEN];	
+        char    time_stamp[MAX_TIME_STAMP_LEN];	
+        STREAM_TO_UINT16(critical_err, p);	
+        BTIF_TRACE_DEBUG("Length=%d, Critical error =%hu\n",evt_len, critical_err);	
+        switch ( critical_err )	
+        {	
+            case LOG_ERR_CRIT_BUFFER_FAILURE:	
+                strlcpy(crit_errstr,"(BUFFER-FAILURE)",MAX_CRIT_ERR_SUB_STR_LEN);	
+                break;	
+            case LOG_ERR_CRIT_SFLASH_FAILURE:	
+                strlcpy(crit_errstr,"(SERIAL-FLASH-FAILURE)",MAX_CRIT_ERR_SUB_STR_LEN);	
+                break;	
+            case LOG_ERR_CRIT_SSBI_FAILURE:	
+                strlcpy(crit_errstr,"(SSBI-BUS-FAILURE)",MAX_CRIT_ERR_SUB_STR_LEN);	
+                break;	
+            default:	
+                strlcpy(crit_errstr,"",MAX_CRIT_ERR_SUB_STR_LEN);	
+                break;	
+        }	
+        getTimeStamp(time_stamp);	
+        sprintf(err_str,"[%s] [%s:%hu %s]\n",time_stamp,	
+                crit_err_str, critical_err,crit_errstr);	
+        if ( fwerr_log_fsize > MAX_FWERR_LOG_SIZE )	
+        {	
+                int status = 0;	
+                close(fwerr_log_fh);	
+                fwerr_log_fh = -1;	
+                status = rename(ERR_LOG_FPATH,OLD_ERR_LOG_FPATH);	
+                if(status != 0 )	
+                {	
+                    BTIF_TRACE_ERROR("ERROR: bt_fw_err.log Rename operation failed\n");	
+                }	
+                if (fwerr_log_file_open() != 0)	
+                {	
+                    return ;	
+                }	
+            }	
+            err_str_len      = strlen(err_str);	
+            fwerr_log_fsize += err_str_len;	
+            BTIF_TRACE_DEBUG("DEBUG: Writing line of length(%hu)to bt_fw_err.log \n",err_str_len);	
+            write(fwerr_log_fh, err_str, err_str_len);	
+    }	
+    else	
+    {	
+        BTIF_TRACE_ERROR("ERROR: Invalid(NULL) Event Buffer pointer");	
+    }	
+    BTIF_TRACE_DEBUG("%s exit", __FUNCTION__);	
+}	
+bt_status_t btif_set_host_llr_param(uint16_t host_scan_interval)
+{
+    BTIF_TRACE_DEBUG("%s", __FUNCTION__);
+    if(enable_fw_errlog_test == true)
+    {
+        UINT8 mode = host_scan_interval;
+        BTIF_TRACE_DEBUG("\n FW ERR LOGGING OPTION=%d\n",mode);
+        return btif_config_fw_error_logging(mode);
+    }
+    BTIF_TRACE_ERROR("[Qualcomm]%s: Need to be implemented!!!", __FUNCTION__);
+    return BT_STATUS_UNSUPPORTED;
+}
+void btif_hci_logerr_vsc_cback(tBTM_VSC_CMPL *p_params)
+{
+    UINT8  *p = p_params->p_param_buf;
+    UINT8  status = 0;
+    UINT8  sub_opcode = 0;
+    LOG_INFO(LOG_TAG, "[%s >>]", __FUNCTION__);
+    if( HCI_VSC_LOG_ERRORS_OPCODE == p_params->opcode )
+    {
+	LOG_INFO(LOG_TAG, "[%s >>] btif_hci_logerr_vsc_cback for HCI_VSC_LOG_ERRORS\n", __FUNCTION__);
+        BTIF_TRACE_DEBUG("btif_hci_logerr_vsc_cback for HCI_VSC_LOG_ERRORS\n");
+    }
+    if(p_params->param_len >= 2)
+    {
+        STREAM_TO_UINT8(status, p);
+        STREAM_TO_UINT8(sub_opcode, p);
+        BTIF_TRACE_DEBUG("btif_hci_vsc_cback status=%d sub_opcode=0x%x\n", status,sub_opcode);
+        switch(sub_opcode)
+        {
+            case HCI_VSC_LOG_ERRORS_SUB_OPCODE:
+            {
+                BTIF_TRACE_DEBUG("HCI_VSC_LOG_ERRORS_SUB_OPCODE\n");
+                if( 0x0 == status )
+                {
+		    LOG_INFO(LOG_TAG, "[%s >>] Critical Error Logging enabled", __FUNCTION__);
+                    BTIF_TRACE_DEBUG("FW Error Logging Enabled\n");
+                }
+                else if (0x01 == status)
+                {
+                    BTIF_TRACE_DEBUG("FW Error Logging Disabled\n");
+                }
+            }
+            break;
+            default:
+                BTIF_TRACE_DEBUG(" Invalid sub_opcode 0x%X",sub_opcode);
+            break;
+        }
+    }
+    else
+    {
+        BTIF_TRACE_DEBUG(" Invalid param_len 0x%X, value 0x%X",p_params->param_len,*p);
+    }
+}
+static bt_status_t btif_config_fw_error_logging(uint8_t mode)
+{
+    tHCI_VSC_NPL vsc;
+    uint8_t p_param_buf[4] ;
+    vsc.sub_opcode = HCI_VSC_LOG_ERRORS_SUB_OPCODE;
+    memset(&vsc.buf, 0x0, sizeof(vsc.buf));
+    BTIF_TRACE_DEBUG("%s", __FUNCTION__);
+    LOG_INFO(LOG_TAG, "[%s >>]", __FUNCTION__);
+    switch(mode)
+    {
+        case BTIF_FW_ERR_LOGGING_ENABLE:
+        {
+	    LOG_INFO(LOG_TAG, "[%s >>] LOGGING_ENABLE", __FUNCTION__);
+	    p_param_buf[0] = 0x01;
+	    p_param_buf[1] = 0x03;
+	    p_param_buf[2] = 0x00;
+	    p_param_buf[3] = 0x00;
+        }
+        break;
+        default:
+        {
+            BTIF_TRACE_ERROR("Error::Unknown logging mode (%d)\n", mode);
+            return BT_STATUS_FAIL;
+        }
+    }
+    memcpy(&vsc.buf,&p_param_buf,sizeof(p_param_buf));
+    BTM_VendorSpecificCommand(HCI_VSC_LOG_ERRORS_OPCODE,sizeof(p_param_buf) + sizeof(vsc.sub_opcode),
+			      (UINT8 *)&vsc,
+			      btif_hci_logerr_vsc_cback);
+    return BT_STATUS_SUCCESS;
 }
