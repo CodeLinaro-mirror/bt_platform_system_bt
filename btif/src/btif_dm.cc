@@ -203,6 +203,7 @@ typedef struct {
 #define LPM_PAGE_SCAN_PARAMS_LENGTH    5
 #define LPM_BLE_SCAN_PARAMS_LENGTH     8
 #define LPM_SET_LE_ADV_PARAMS_LENGTH  17
+#define LPM_BLE_CONN_PARAMS_LENGTH     11
 #endif
 /* This flag will be true if HCI_Inquiry is in progress */
 static bool btif_dm_inquiry_in_progress = false;
@@ -274,7 +275,7 @@ static void btif_dm_lpm_set_page_scan_params(void);
 static void btif_dm_remove_device_whitelist(const RawAddress& bdaddr);
 static void btif_dm_lpm_set_ble_scan_params(void);
 static void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringFlags, uint8_t* wakeSources, uint16_t* delay_to_sleep);
-
+static void btif_dm_lpm_set_ble_conn_params(void);
 typedef struct {
   RawAddress bd_addr;
   bool enableYardhold;
@@ -2726,6 +2727,7 @@ void btif_dm_lpm_set_ble_scan_vsc_cback(tBTM_VSC_CMPL *p_params)
     if (status == HCI_SUCCESS)
     {
         BTIF_TRACE_DEBUG("LPM SET BLE Scan param Success");
+        btif_dm_lpm_set_ble_conn_params();
     }
     else
         BTIF_TRACE_ERROR("LPM SET BLE Scan param Failed");
@@ -2803,6 +2805,116 @@ static void btif_dm_lpm_set_ble_scan_params(void)
 
     BTM_VendorSpecificCommand(HCI_VS_LPM_OPCODE,
                                     LPM_BLE_SCAN_PARAMS_LENGTH, param, btif_dm_lpm_set_ble_scan_vsc_cback);
+}
+
+/*******************************************************************************
+**
+** Function         btif_dm_lpm_set_ble_conn_params_vsc_cback
+**
+** Description      call back function for response to set ble conn params.
+**
+** Returns          void
+**
+*******************************************************************************/
+void btif_dm_lpm_set_ble_conn_params_vsc_cback(tBTM_VSC_CMPL *p_params)
+{
+    uint8_t status = 0xFF;
+    uint8_t *p;
+
+    BTIF_TRACE_DEBUG("%s", __FUNCTION__);
+
+    /* Check status of command complete event */
+    if ((p_params->opcode == HCI_VS_LPM_OPCODE) &&
+        (p_params->param_len > 0))
+    {
+        p = p_params->p_param_buf;
+        STREAM_TO_UINT8(status, p);
+    }
+
+    if (status == HCI_SUCCESS)
+    {
+        BTIF_TRACE_DEBUG("LPM SET BLE Conn params Success\n");
+    }
+    else
+        BTIF_TRACE_ERROR("LPM SET BLE Conn params Failed\n");
+}
+
+/*******************************************************************************
+**
+** Function         btif_dm_lpm_set_conn_params
+**
+** Description      set the BLE connection parameters.
+**
+** Parameters:      None
+**
+** Returns          void
+**
+*******************************************************************************/
+static void btif_dm_lpm_set_ble_conn_params(void)
+{
+    uint8_t           param[LPM_BLE_CONN_PARAMS_LENGTH], *pp;
+    uint8_t           sub_op_code = 0x0A;
+    uint16_t          interval_min;
+    uint16_t          interval_max;
+    uint16_t          latency;
+    uint16_t          supervision_to;
+    uint16_t          idle_to;
+
+    char conf[64];
+    const char* recv = stack_config_get_interface()->get_lpm_ble_conn_params_configuration();
+    char* pch;
+    char* endptr;
+
+    pp = param;
+    memset(param, 0, sizeof(param));
+
+    if(!stack_config_get_interface()->get_lpm_ble_conn_params_configuration()) {
+        BTIF_TRACE_DEBUG ("%s: BLE Conn parameters is not defined", __func__);
+        return;
+    }
+
+    strncpy(conf, recv, 64);
+    conf[63] = 0; // null terminate
+
+    if ((pch = strtok(conf, ",")) != NULL)
+        interval_min = (uint16_t) strtoul(pch, &endptr, 16);
+    else
+        return;
+    BTIF_TRACE_EVENT ("%s interval_min:0x%04x",__FUNCTION__, interval_min);
+
+    if ((pch = strtok(NULL, ",")) != NULL)
+        interval_max =  (uint16_t) strtoul(pch, &endptr, 16);
+    else
+           return;
+    BTIF_TRACE_EVENT ("%s interval_max:0x%04x",__FUNCTION__, interval_max);
+
+    if ((pch = strtok(NULL, ",")) != NULL)
+        latency = (uint16_t) strtoul(pch, &endptr, 16);
+    else
+        return;
+    BTIF_TRACE_EVENT ("%s latency:0x%04x",__FUNCTION__, latency);
+
+    if ((pch = strtok(NULL, ",")) != NULL)
+        supervision_to =  (uint16_t) strtoul(pch, &endptr, 16);
+    else
+           return;
+    BTIF_TRACE_EVENT ("%s supervision_to:0x%04x",__FUNCTION__, supervision_to);
+
+    if ((pch = strtok(NULL, ",")) != NULL)
+        idle_to =  (uint16_t) strtoul(pch, &endptr, 16);
+    else
+           return;
+    BTIF_TRACE_EVENT ("%s idle_to:0x%04x",__FUNCTION__, idle_to);
+
+    UINT8_TO_STREAM (pp, sub_op_code);
+    UINT16_TO_STREAM (pp, interval_min);
+    UINT16_TO_STREAM (pp, interval_max);
+    UINT16_TO_STREAM (pp, latency);
+    UINT16_TO_STREAM (pp, supervision_to);
+    UINT16_TO_STREAM (pp, idle_to);
+
+    BTM_VendorSpecificCommand(HCI_VS_LPM_OPCODE,
+                                    LPM_BLE_CONN_PARAMS_LENGTH, param, btif_dm_lpm_set_ble_conn_params_vsc_cback);
 }
 
 void btif_dm_get_bredr_linkkey(const RawAddress& remote_bd_addr, LINK_KEY link_key)
