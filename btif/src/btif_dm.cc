@@ -198,8 +198,15 @@ typedef struct {
 #define MAX_BTIF_BOND_EVENT_ENTRIES 15
 #if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
 #define LPM_ENABLE_LENGTH    2
+#define PRIVACY50 1
+#if PRIVACY50
+#define LPM_SET_LOCAL_CONFIG_LENGTH    16
+#define LPM_ADD_DEV_INFO_LENGTH        83
+#else
 #define LPM_SET_LOCAL_CONFIG_LENGTH    12 //0xc
 #define LPM_ADD_DEV_INFO_LENGTH        82 //0x52
+#endif
+
 #define LPM_DEL_DEV_INFO_LENGTH        8
 #define LPM_HOST_STATE_IND_LENGTH      2
 #define LPM_PAGE_SCAN_PARAMS_LENGTH    5
@@ -2597,10 +2604,33 @@ static void btif_config_lpm(void)
     //BIT(4) - HOGP, BIT(5) - FMP, BIT(6) - PXP
     uint16_t         delay_to_sleep;// =0x0800;//800x0.625ms=> 500ms
     //Random Addr
+#if PRIVACY50
+    uint16_t         rpa_timeout;
+    // Central Address Resolution 
+    uint8_t          car = 0;
+    uint8_t          rpa_only = 0xff;
+    uint8_t          ble_own_addr_type;
+#endif
 
     pp = param;
     memset(param, 0, sizeof(param));
     btif_lpm_config_params(&wake_mode, &wakeupFilteringFlags, &wakeSources, &delay_to_sleep);
+
+#if PRIVACY50
+    rpa_timeout = BTM_BLE_PRIVATE_ADDR_INT_MS / 1000;
+
+    ble_own_addr_type = BTM_BleIsLocalPrivacyEnabled()? LPM_LOCAL_ADDR_RPA : LPM_LOCAL_ADDR_PUBLIC;
+    if (LPM_LOCAL_ADDR_RPA == ble_own_addr_type) {
+      rpa_only = 0;
+    }
+
+    if (wakeSources & LPM_CONFIG_WAKE_SOURCE_BLE_SCAN)
+    {
+      if (LPM_LOCAL_ADDR_RPA == ble_own_addr_type) {
+        car = 1;
+      }
+    }
+#endif
 
     UINT8_TO_STREAM (pp, sub_code);
     UINT8_TO_STREAM (pp, wake_mode);
@@ -2609,6 +2639,13 @@ static void btif_config_lpm(void)
     UINT16_TO_STREAM (pp, delay_to_sleep);
     // Not required to add Random address since we always support either
     // Public or RPA in which case Random address field will be zero.
+#if PRIVACY50
+    pp += 6;
+
+    UINT16_TO_STREAM (pp, rpa_timeout);
+    UINT8_TO_STREAM (pp, car);
+    UINT8_TO_STREAM (pp, rpa_only);
+#endif
 
     BTIF_TRACE_EVENT (" %s:Sending LPM Config down to controller",__FUNCTION__);
     BTM_VendorSpecificCommand (HCI_VS_LPM_OPCODE,
@@ -3247,7 +3284,6 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     BT_OCTET8         rand;
     uint16_t          ediv;
     RawAddress        id_addr;
-    bool              isRpa = false;
     uint8_t           ble_own_addr_type;
 
     /* Configuration paramters */
@@ -3255,12 +3291,19 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     uint8_t           wakeupFilteringFlags;
     uint8_t           wakeSources;
     uint16_t          delay_to_sleep;
+#if PRIVACY50
+    // Default set it device privacy. 
+    // This allows to accept adverts with either RPA or IA.
+    uint8_t           privacy_mode = 1;
+#endif
 
     pp = param;
     memset(param, 0, sizeof(param));
-    memset(pirk, 0, BT_OCTET16_LEN);
-    memset(lirk, 0, BT_OCTET16_LEN);
-    memset(rand, 0, BT_OCTET8_LEN);
+    memset(link_key, 0, sizeof(link_key));
+    memset(ltk, 0, sizeof(ltk));
+    memset(pirk, 0, sizeof(pirk));
+    memset(lirk, 0, sizeof(lirk));
+    memset(rand, 0, sizeof(rand));
     ediv = 0;
 
     BTIF_TRACE_EVENT("%s Device is :%s",__FUNCTION__, bdaddr.ToString().c_str());
@@ -3274,7 +3317,6 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     {
       BTIF_TRACE_EVENT("%s Device is a RPA based", __FUNCTION__);
       BDADDR_TO_STREAM(pp, id_addr);
-      isRpa = true;
     }
     else
     {
@@ -3289,28 +3331,26 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     // If source is BLE scan alone then skip fetching various keys (ltk, ...).
     // This is a firmware bug. Once that is fixed then this check can be removed.
     if (wakeSources != LPM_CONFIG_WAKE_SOURCE_BLE_SCAN) {
-      memset(link_key, 0, sizeof(link_key));
       btif_dm_get_bredr_linkkey(bdaddr, link_key);
-      ARRAY16_TO_STREAM(pp, link_key);
 
       btif_dm_get_ble_ltk(bdaddr, ltk);
-      if (isRpa) {
-        btif_dm_get_ble_peer_irk(bdaddr, pirk);
-      }
+      btif_dm_get_ble_peer_irk(bdaddr, pirk);
       ble_own_addr_type = BTM_BleIsLocalPrivacyEnabled()? LPM_LOCAL_ADDR_RPA : LPM_LOCAL_ADDR_PUBLIC;
       if (LPM_LOCAL_ADDR_RPA == ble_own_addr_type) {
         btif_dm_get_ble_local_irk(lirk);
       }
       btif_dm_get_ble_rand(bdaddr,  rand);
       btif_dm_get_ble_ediv(bdaddr, ediv);
-
-      ARRAY16_TO_STREAM(pp, ltk);
-      ARRAY16_TO_STREAM(pp, pirk);
-      ARRAY16_TO_STREAM(pp, lirk);
-      ARRAY8_TO_STREAM(pp, rand);
-      UINT16_TO_STREAM (pp, ediv);
     }
-
+    ARRAY16_TO_STREAM(pp, link_key);
+    ARRAY16_TO_STREAM(pp, ltk);
+    ARRAY16_TO_STREAM(pp, pirk);
+    ARRAY16_TO_STREAM(pp, lirk);
+    ARRAY8_TO_STREAM(pp, rand);
+    UINT16_TO_STREAM (pp, ediv);
+#if PRIVACY50
+    UINT8_TO_STREAM (pp, privacy_mode);
+#endif
     BTM_VendorSpecificCommand (HCI_VS_LPM_OPCODE,
                                     LPM_ADD_DEV_INFO_LENGTH, param, btif_dm_add_device_whitelist_vsc_cback);
 }
@@ -3405,7 +3445,7 @@ void btif_dm_sleep_wake_ind_vsc_cback(tBTM_VSC_CMPL *pCmplEvt, bool sleep)
 {
     uint8_t status = 0xFF;
     uint8_t *p;
-    const char *str = (sleep == TRUE)? "sleep":"wake";
+    const char *str = (sleep == TRUE)? "sleep":"awake";
 
     BTIF_TRACE_DEBUG("%s", __FUNCTION__);
 
