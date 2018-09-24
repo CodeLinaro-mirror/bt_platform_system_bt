@@ -3232,7 +3232,7 @@ void btif_dm_lpm_le_adv_params(const RawAddress& bdaddr)
 
     if ((pch = strtok(NULL, ",")) != NULL)
     {
-        adv_data_len = strlen(pch);
+        adv_data_len = (strlen(pch) -2)/2;
         if(adv_data_len > 32)
         {
             BTIF_TRACE_DEBUG ("%s: adv_data length is more than 32", __func__);
@@ -3242,9 +3242,15 @@ void btif_dm_lpm_le_adv_params(const RawAddress& bdaddr)
     else
            return;
 
+    std::string hexStr(pch);
     uint8_t adv_data[adv_data_len];
-    for(int i = 0; i < adv_data_len;i++)
-        adv_data[i] = pch[i];
+    int j = 0;
+    for(int i=2; i< ((adv_data_len + 1) * 2); i+=2)
+    {
+        std::string byte = hexStr.substr(i,2);
+        adv_data[j++] = (uint8_t)strtol(byte.c_str(), nullptr, 16);
+        BTIF_TRACE_DEBUG("0x%02x", adv_data[j-1]);
+    }
 
     uint8_t           param[LPM_SET_LE_ADV_PARAMS_LENGTH + adv_data_len], *pp;
     pp = param;
