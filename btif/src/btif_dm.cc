@@ -300,6 +300,7 @@ btif_bonded_devices_t* lpm_bonded_devices;
 uint32_t lpm_add_index = 0;
 #endif
 
+static uint16_t crdump_key;
 /******************************************************************************
  *  Externs
  *****************************************************************************/
@@ -2543,6 +2544,7 @@ static void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringF
 {
     char conf[64];
     const char* recv = stack_config_get_interface()->get_lpm_sleep_wake_configuration();
+    const char* crdump = stack_config_get_interface()->get_lpm_crashdump_key();
     char* pch;
     char* endptr;
 
@@ -2550,12 +2552,23 @@ static void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringF
     *wakeupFilteringFlags = 0x00;
     *wakeSources = 0x00;
     *delay_to_sleep = 0xffff;
+    crdump_key = 0x27;
+    uint8_t key;
 
     if(!stack_config_get_interface()->get_lpm_sleep_wake_configuration()) {
         BTIF_TRACE_DEBUG ("%s: LPM Configuration is not defined", __func__);
         return;
     }
 
+    if(!stack_config_get_interface()->get_lpm_crashdump_key()) {
+        BTIF_TRACE_DEBUG ("%s: LPM Crashdump Configuration is not defined", __func__);
+    }else{
+	key = strtoul(crdump, &endptr, 16);
+	crdump_key = static_cast<uint16_t>(key);
+	BTIF_TRACE_DEBUG("%s >> crdump key: %d", __func__, crdump_key);
+    }
+
+    
     strncpy(conf, recv, 64);
     conf[63] = 0; // null terminate
 
@@ -2798,13 +2811,12 @@ void btif_dm_lpm_set_ble_scan_vsc_cback(tBTM_VSC_CMPL *p_params)
 	property_get("persist.bluetooth.crashdump", value, "false");
         if(strcmp(value, "true") == 0) {
 	    LOG_INFO(LOG_TAG, "TEST_LPM_CRASHDUMP");
-            uint8_t param = 0x26;
+            uint8_t param = crdump_key;
             BTM_VendorSpecificCommand(HCI_VS_DEBUG_CMD, 
 				  0x01, 
 				  &param, btif_dm_lpm_crashdump_vsc_cback);
         }
 #endif
-
     }
     else
         BTIF_TRACE_ERROR("LPM SET BLE Scan param Failed");

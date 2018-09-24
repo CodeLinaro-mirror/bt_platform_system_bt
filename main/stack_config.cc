@@ -37,6 +37,7 @@ const char *LPM_PAGE_SCAN_PARAMS_KEY = "LPM_PAGE_SCAN_PARAMS";
 const char *LPM_BLE_SCAN_PARAMS_KEY = "LPM_BLE_SCAN_PARAMS";
 const char* LPM_LE_ADV_PARAMS_KEY = "LPM_LE_ADV_PARAMS";
 const char *LPM_BLE_CONN_PARAMS = "LPM_BLE_CONN_PARAMS";
+const char* LPM_CRASHDUMP_KEY = "LPM_CRASHDUMP_MSG";
 //LPM --
 
 static config_t* config;
@@ -112,6 +113,11 @@ static int get_pts_smp_failure_case(void) {
 static const char *get_lpm_sleep_wake_configuration(void) {
   return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_SLEEP_WAKEUP_CONFIG_KEY, NULL);
 }
+
+static const char *get_lpm_crashdump_key(void) {
+  return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_CRASHDUMP_KEY, NULL);
+}
+
 static const char *get_lpm_page_scan_configuration(void) {
   return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_PAGE_SCAN_PARAMS_KEY, NULL);
 }
@@ -121,6 +127,7 @@ static const char *get_lpm_ble_scan_configuration(void) {
 static const char *get_lpm_le_adv_params_configuration(void) {
   return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_LE_ADV_PARAMS_KEY, NULL);
 }
+
 static const char *get_lpm_ble_conn_params_configuration(void) {
   return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_BLE_CONN_PARAMS, NULL);
 }
@@ -139,7 +146,8 @@ const stack_config_t interface = {get_trace_config_enabled,
                                   get_lpm_page_scan_configuration,
                                   get_lpm_ble_scan_configuration,
                                   get_lpm_le_adv_params_configuration,
-                                  get_lpm_ble_conn_params_configuration
+                                  get_lpm_ble_conn_params_configuration,
+		                  get_lpm_crashdump_key
                                   //LPM --
                                   };
 
