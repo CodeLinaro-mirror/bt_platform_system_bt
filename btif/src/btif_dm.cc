@@ -285,6 +285,9 @@ static void btif_dm_remove_device_whitelist(const RawAddress& bdaddr);
 static void btif_dm_lpm_set_ble_scan_params(void);
 static void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringFlags, uint8_t* wakeSources, uint16_t* delay_to_sleep);
 static void btif_dm_lpm_set_ble_conn_params(void);
+static void btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable(void);
+void btif_dm_add_device_whitelist(const RawAddress& bdaddr);
+
 typedef struct {
   RawAddress bd_addr;
   bool enableYardhold;
@@ -292,6 +295,9 @@ typedef struct {
 } btif_yardhold_dev_t;
 
 btif_yardhold_dev_t btif_yardhold_dev;
+
+btif_bonded_devices_t* lpm_bonded_devices;
+uint32_t lpm_add_index = 0;
 #endif
 
 /******************************************************************************
@@ -2905,9 +2911,33 @@ void btif_dm_lpm_set_ble_conn_params_vsc_cback(tBTM_VSC_CMPL *p_params)
     if (status == HCI_SUCCESS)
     {
         BTIF_TRACE_DEBUG("LPM SET BLE Conn params Success\n");
+        lpm_add_index = 0;
+        lpm_bonded_devices = btif_storage_fetch_bonded_devices();
+        BTIF_TRACE_EVENT("%s: %d bonded devices found", __func__,
+                         lpm_bonded_devices->num_devices);
+        if (lpm_bonded_devices->num_devices)
+        {
+          btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
+        }
     }
     else
+    {
         BTIF_TRACE_ERROR("LPM SET BLE Conn params Failed\n");
+    }
+}
+
+static void btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable(void)
+{
+  if (lpm_add_index < lpm_bonded_devices->num_devices)
+  {
+    BTIF_TRACE_DEBUG("%s: lpm_add_index %x: invoking lpm add whitelist", __FUNCTION__, lpm_add_index);
+    btif_dm_add_device_whitelist(lpm_bonded_devices->devices[lpm_add_index]);
+    lpm_add_index++;
+  }
+  else
+  {
+    // Nothing to be done.
+  }
 }
 
 /*******************************************************************************
@@ -3256,6 +3286,7 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
     if (status == HCI_SUCCESS)
     {
         BTIF_TRACE_DEBUG("Adding device to whitelist is successful");
+        btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
         if(btif_yardhold_dev.enableYardhold == TRUE)
             btif_dm_lpm_le_adv_params(btif_yardhold_dev.bd_addr);
     }
