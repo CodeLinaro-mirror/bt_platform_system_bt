@@ -3484,6 +3484,7 @@ void btif_dm_remove_device_whitelist(const RawAddress& bdaddr)
 ** Returns          void
 **
 *******************************************************************************/
+extern bool lpm_block;
 void btif_dm_sleep_wake_ind_vsc_cback(tBTM_VSC_CMPL *pCmplEvt, bool sleep)
 {
     uint8_t status = 0xFF;
@@ -3506,10 +3507,13 @@ void btif_dm_sleep_wake_ind_vsc_cback(tBTM_VSC_CMPL *pCmplEvt, bool sleep)
 
         if (sleep == TRUE)
         {
+            lpm_block = true;
             if (property_set("qcom.bluetooth.hoststate", "sleep") < 0)
             {
               BTIF_TRACE_DEBUG("%s: Failed to set the property \"sleep\"", __FUNCTION__);
             }
+        } else {
+	    lpm_block = false;
         }
     }
     else
@@ -3589,6 +3593,7 @@ bt_status_t btif_dm_lpm_sleep_ind(bool isSleep)
             btif_yardhold_dev.systemWentToSleep = FALSE;
         }
 
+	lpm_block = false;
         UINT8_TO_STREAM (pp, host_state);
         BTM_VendorSpecificCommand(HCI_VS_LPM_OPCODE, LPM_HOST_STATE_IND_LENGTH,
                                         param, btif_wake_ind_vsc_cback);

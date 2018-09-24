@@ -382,6 +382,7 @@ void btu_hcif_process_event(UNUSED_ATTR uint8_t controller_id, BT_HDR* p_msg) {
  * Returns          void
  *
  ******************************************************************************/
+bool lpm_block = false;
 void btu_hcif_send_cmd(UNUSED_ATTR uint8_t controller_id, BT_HDR* p_buf) {
   if (!p_buf) return;
 
@@ -398,9 +399,11 @@ void btu_hcif_send_cmd(UNUSED_ATTR uint8_t controller_id, BT_HDR* p_buf) {
     vsc_callback = *((void**)(p_buf + 1));
   }
 
-  hci_layer_get_interface()->transmit_command(
-      p_buf, btu_hcif_command_complete_evt, btu_hcif_command_status_evt,
-      vsc_callback);
+  if(!lpm_block) {
+      hci_layer_get_interface()->transmit_command(
+	  p_buf, btu_hcif_command_complete_evt, btu_hcif_command_status_evt,
+	  vsc_callback);
+  }
 }
 
 using hci_cmd_cb = base::Callback<void(uint8_t* /* return_parameters */,
@@ -504,9 +507,12 @@ void btu_hcif_send_cmd_with_cb(const tracked_objects::Location& posted_from,
   cb_wrapper->cb = cb;
   cb_wrapper->posted_from = posted_from;
 
-  hci_layer_get_interface()->transmit_command(
-      p, btu_hcif_command_complete_evt_with_cb,
-      btu_hcif_command_status_evt_with_cb, (void*)cb_wrapper);
+  if(!lpm_block) {
+      hci_layer_get_interface()->transmit_command(
+	  p, btu_hcif_command_complete_evt_with_cb,
+	  btu_hcif_command_status_evt_with_cb, (void*)cb_wrapper);
+  }
+
 }
 
 /*******************************************************************************
