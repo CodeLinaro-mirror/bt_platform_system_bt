@@ -3191,13 +3191,13 @@ void btif_dm_lpm_le_adv_params(const RawAddress& bdaddr)
     uint8_t           peer_addr_type = 0;
     uint8_t           adv_chnl_map = 0x07;
     uint8_t           adv_data_len = 0;
+    RawAddress        id_addr;
 
     char conf[64];
     const char* recv = stack_config_get_interface()->get_lpm_le_adv_params_configuration();
     char* pch;
     char* endptr;
 
-    own_addr_type = BTM_BleIsLocalPrivacyEnabled()? LPM_LOCAL_ADDR_RPA : LPM_LOCAL_ADDR_PUBLIC;
     if(!stack_config_get_interface()->get_lpm_le_adv_params_configuration()) {
         BTIF_TRACE_DEBUG ("%s: LPM ble adv params is not defined", __func__);
         return;
@@ -3260,12 +3260,26 @@ void btif_dm_lpm_le_adv_params(const RawAddress& bdaddr)
     UINT16_TO_STREAM (pp, adv_int_min);
     UINT16_TO_STREAM (pp, adv_int_max);
     UINT8_TO_STREAM (pp, adv_type);
+
+    own_addr_type = BTM_BleIsLocalPrivacyEnabled()? LPM_LOCAL_ADDR_RPA : LPM_LOCAL_ADDR_PUBLIC;
     UINT8_TO_STREAM (pp, own_addr_type);
 
     btif_dm_get_ble_peer_addr_type(bdaddr, peer_addr_type);
     UINT8_TO_STREAM (pp, peer_addr_type);
 
-    BDADDR_TO_STREAM(pp,bdaddr);
+    btif_dm_get_ble_peer_id_addr(bdaddr, id_addr);
+    /* Check if identity address is zero meaning public or static address
+        then we could just provide the storage address as it is.
+        Otherwise in case of RPA, provide the identity address to the controller */
+    if ((id_addr != RawAddress::kEmpty) && (id_addr != bdaddr))
+    {
+      BTIF_TRACE_EVENT("%s Device is a RPA based", __FUNCTION__);
+      BDADDR_TO_STREAM(pp, id_addr);
+    }
+    else
+    {
+      BDADDR_TO_STREAM(pp, bdaddr);
+    }
     UINT8_TO_STREAM (pp, adv_chnl_map);
     UINT8_TO_STREAM (pp, adv_filter_policy);
     UINT8_TO_STREAM (pp, adv_data_len);
