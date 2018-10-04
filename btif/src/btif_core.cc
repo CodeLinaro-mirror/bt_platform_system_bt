@@ -198,6 +198,9 @@ static void btif_sendmsg(void* p_msg);
 extern fixed_queue_t* btu_hci_msg_queue;
 extern BOOLEAN enable_fw_errlog_test;
 extern tBTM_CB btm_cb;
+extern uint16_t critical_error_type;
+extern uint16_t critical_error_freq;
+
 void btif_hci_logerr_vsc_cback(tBTM_VSC_CMPL *p_params);
 bt_status_t btif_set_host_llr_param(uint16_t host_scan_interval);
 
@@ -1731,9 +1734,13 @@ static bt_status_t btif_config_fw_error_logging(uint8_t mode)
         {
 	    LOG_INFO(LOG_TAG, "[%s >>] LOGGING_ENABLE", __FUNCTION__);
 	    p_param_buf[0] = 0x01;
-	    p_param_buf[1] = 0x03;
-	    p_param_buf[2] = 0x00;
-	    p_param_buf[3] = 0x00;
+	    p_param_buf[1] = critical_error_type;
+	    p_param_buf[2] = static_cast<uint8_t>( ((critical_error_freq & 0xff00) >> 8) );
+	    p_param_buf[3] = ((critical_error_freq) & 0x00ff);
+	    BTIF_TRACE_DEBUG("%s buf[2] = %d buf[3] = %d \n",__func__, 
+			     p_param_buf[2], p_param_buf[3]);
+	    BTIF_TRACE_DEBUG("%s buf[2] = %d buf[3] = %d \n",__func__, 
+			     critical_error_type, critical_error_freq);
         }
         break;
         default:

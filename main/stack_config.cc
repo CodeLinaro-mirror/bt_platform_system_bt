@@ -38,6 +38,8 @@ const char *LPM_BLE_SCAN_PARAMS_KEY = "LPM_BLE_SCAN_PARAMS";
 const char* LPM_LE_ADV_PARAMS_KEY = "LPM_BLE_ADV_PARAMS";
 const char *LPM_BLE_CONN_PARAMS = "LPM_BLE_CONN_PARAMS";
 const char* LPM_CRASHDUMP_KEY = "LPM_CRASHDUMP_MSG";
+const char* CRITICAL_ERROR_TYPE= "CRITICAL_ERROR_TYPE";
+const char* CRITICAL_ERROR_FREQ= "CRITICAL_ERROR_FREQ";
 //LPM --
 
 static config_t* config;
@@ -118,6 +120,14 @@ static const char *get_lpm_crashdump_key(void) {
   return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_CRASHDUMP_KEY, NULL);
 }
 
+static const char *get_critical_error_type(void) {
+  return config_get_string(config, CONFIG_DEFAULT_SECTION, CRITICAL_ERROR_TYPE, NULL);
+}
+
+static const char *get_critical_error_freq(void) {
+  return config_get_string(config, CONFIG_DEFAULT_SECTION, CRITICAL_ERROR_FREQ, NULL);
+}
+
 static const char *get_lpm_page_scan_configuration(void) {
   return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_PAGE_SCAN_PARAMS_KEY, NULL);
 }
@@ -147,8 +157,10 @@ const stack_config_t interface = {get_trace_config_enabled,
                                   get_lpm_ble_scan_configuration,
                                   get_lpm_le_adv_params_configuration,
                                   get_lpm_ble_conn_params_configuration,
-		                  get_lpm_crashdump_key
+		                  get_lpm_crashdump_key,
                                   //LPM --
+				  get_critical_error_type,
+                                  get_critical_error_freq
                                   };
 
 const stack_config_t* stack_config_get_interface(void) { return &interface; }

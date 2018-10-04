@@ -40,6 +40,8 @@ typedef struct {
   const char* (*get_lpm_le_adv_params_configuration)(void);
   const char* (*get_lpm_ble_conn_params_configuration)(void);
   const char* (*get_lpm_crashdump_key)(void);
+  const char* (*get_critical_error_type)(void);
+  const char* (*get_critical_error_freq)(void);
   //LPM --
 } stack_config_t;
 
