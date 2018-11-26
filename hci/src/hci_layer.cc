@@ -60,7 +60,6 @@ extern int hci_open_firmware_log_file();
 extern void hci_close_firmware_log_file(int fd);
 extern void hci_log_firmware_debug_packet(int fd, BT_HDR* packet);
 
-extern bool lpm_block;
 static int hci_firmware_log_fd = INVALID_FD;
 
 typedef struct {
@@ -77,9 +76,7 @@ typedef struct {
 // Reducing startup timeout to less than 3sec to ensure that wakelock is aquired
 // during initialization
 
-// TODO: Reset the three timeouts to the original value.
-//#define DEFAULT_STARTUP_TIMEOUT_MS 2900
-#define DEFAULT_STARTUP_TIMEOUT_MS 0xffffffff
+#define DEFAULT_STARTUP_TIMEOUT_MS 2900
 
 #define STRING_VALUE_OF(x) #x
 
@@ -88,12 +85,8 @@ static const int BT_HCI_RT_PRIORITY = 1;
 
 // Abort if there is no response to an HCI command.
 
-// TODO: reset the timeouts to the real value
-//static const uint32_t COMMAND_PENDING_TIMEOUT_MS = 2000;
-//static const uint32_t COMMAND_TIMEOUT_RESTART_MS = 5000;
-static const uint32_t COMMAND_PENDING_TIMEOUT_MS = 0xffffffff;
-static const uint32_t COMMAND_TIMEOUT_RESTART_MS = 0xffffffff;
-
+static const uint32_t COMMAND_PENDING_TIMEOUT_MS = 2000;
+static const uint32_t COMMAND_TIMEOUT_RESTART_MS = 5000;
 
 // Our interface
 static bool interface_created;
@@ -350,9 +343,8 @@ static void transmit_command(BT_HDR* command,
   // in case the upper layer didn't already
   command->event = MSG_STACK_TO_HC_HCI_CMD;
 
-  if(!lpm_block)
-      enqueue_command(wait_entry);
-  //  enqueue_command(wait_entry);
+
+  enqueue_command(wait_entry);
 }
 
 static future_t* transmit_command_futured(BT_HDR* command) {
@@ -415,7 +407,6 @@ static void startup_timer_expired(UNUSED_ATTR void* context) {
 // Command/packet transmitting functions
 static void enqueue_command(waiting_command_t* wait_entry) {
 
-    if(lpm_block) return;
   base::Closure callback = base::Bind(&event_command_ready, wait_entry);
 
   std::lock_guard<std::mutex> command_credits_lock(command_credits_mutex);

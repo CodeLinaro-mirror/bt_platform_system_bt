@@ -216,29 +216,14 @@ period_ms_t alarm_get_remaining_ms(const alarm_t* alarm) {
   return remaining_ms;
 }
 
-extern bool lpm_block;
 void alarm_set(alarm_t* alarm, period_ms_t interval_ms, alarm_callback_t cb,
                void* data) {
-    period_ms_t period = interval_ms;
     
-    if(lpm_block)
-	interval_ms =  0xffffffff;
-    else
-	interval_ms = period;
-    
-    alarm_set_internal(alarm, interval_ms, cb, data, default_callback_queue,
-		       false);
+    alarm_set_internal(alarm, interval_ms, cb, data, default_callback_queue,false);
 }
 
 void alarm_set_on_mloop(alarm_t* alarm, period_ms_t interval_ms,
                         alarm_callback_t cb, void* data) {
-  
-    period_ms_t period = interval_ms;
-    
-    if(lpm_block)
-	interval_ms =  0xffffffff;
-    else
-	interval_ms = period;
     
     alarm_set_internal(alarm, interval_ms, cb, data, NULL, true);
 }
