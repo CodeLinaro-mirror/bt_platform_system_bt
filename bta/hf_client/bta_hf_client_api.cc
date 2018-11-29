@@ -25,7 +25,7 @@
  ******************************************************************************/
 
 #include <string.h>
-
+#include <cutils/properties.h>
 #include "bta_hf_client_api.h"
 #include "bta_hf_client_int.h"
 #include "osi/include/compat.h"
@@ -198,3 +198,60 @@ void BTA_HfClientSendAT(uint16_t handle, tBTA_HF_CLIENT_AT_CMD_TYPE at,
  *
  ******************************************************************************/
 void BTA_HfClientDumpStatistics(int fd) { bta_hf_client_dump_statistics(fd); }
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+void mem_dump(const uint8_t *p, int len, const char *p_title)
+{
+    int idx;
+    bool en;
+    if(property_get_bool("persist.service.bt.hfp.client", false)) {
+        return;
+    }
+
+    if (p_title)
+    {
+        APPL_TRACE_DEBUG("---------------------- %s ----------------------\n", p_title);
+    }
+
+    APPL_TRACE_DEBUG("%p: ", p);
+
+    for(idx = 0; idx < len; idx++)
+    {
+        APPL_TRACE_DEBUG("%02x ", p[idx]);
+    }
+    APPL_TRACE_DEBUG("\n----------------------------------------------------------\n");
+}
+
+/*******************************************************************************
+ **
+ ** Function         BTA_HfClientSendVoiceData
+ **
+ ** Description      send voice data to HCI
+ **
+ **
+ ** Returns          void
+ **
+ *******************************************************************************/
+void BTA_HfClientSendVoiceData(uint16_t handle, uint8_t *p_data, uint8_t len)
+{
+    if( property_get_bool("persist.service.bt.hfp.client", false)) {
+        return;
+    }
+
+    tBTA_HF_CLIENT_VOICE_DATA  *p_buf;
+
+    if ((p_buf = (tBTA_HF_CLIENT_VOICE_DATA *) osi_malloc(sizeof(tBTA_HF_CLIENT_VOICE_DATA))) != NULL)
+    {
+        p_buf->hdr.event = BTA_HF_CLIENT_SEND_VOICE_DATA_EVT;
+        p_buf->hdr.layer_specific = handle;
+        p_buf->hdr.offset = HCI_SCO_PREAMBLE_SIZE;
+
+        p_buf->hdr.len  = len ;
+        memcpy(p_buf->voice_data, p_data, len) ;
+
+        /* mem_dump(p_buf->voice_data, 8, "sco data from hal"); */
+
+        bta_sys_sendmsg(p_buf);
+    }
+}
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */

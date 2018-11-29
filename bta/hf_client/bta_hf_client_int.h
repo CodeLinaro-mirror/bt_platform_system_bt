@@ -16,11 +16,15 @@
  *  limitations under the License.
  *
  ******************************************************************************/
+#ifndef BTA_HF_CLIENT_INT_H
+#define BTA_HF_CLIENT_INT_H
 
 #include "bta_api.h"
 #include "bta_hf_client_api.h"
 #include "bta_hf_client_at.h"
 #include "bta_sys.h"
+#include <linux/ioctl.h>
+#include <linux/types.h>
 
 /*****************************************************************************
  *  Constants
@@ -61,6 +65,9 @@ enum {
   BTA_HF_CLIENT_SCO_OPEN_EVT,
   BTA_HF_CLIENT_SCO_CLOSE_EVT,
   BTA_HF_CLIENT_SEND_AT_CMD_EVT,
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+  BTA_HF_CLIENT_SEND_VOICE_DATA_EVT,
+#endif
   BTA_HF_CLIENT_MAX_EVT,
 
   /* these events are handled outside of the state machine */
@@ -339,3 +346,10 @@ extern void bta_hf_client_svc_conn_open(tBTA_HF_CLIENT_DATA* p_data);
 /* Commands handling functions */
 extern void bta_hf_client_dial(tBTA_HF_CLIENT_DATA* p_data);
 extern void bta_hf_client_send_at_cmd(tBTA_HF_CLIENT_DATA* p_data);
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+extern void bta_hf_client_sco_data_get(uint16_t sco_inx, uint8_t *p_data, uint8_t len);
+extern void bta_hf_client_send_voice_data(tBTA_HF_CLIENT_DATA  *p_buf);
+extern bool bta_hf_client_hdl_sendvoice_event(tBTA_HF_CLIENT_DATA *p_data);
+#endif
+
+#endif/*BTA_HF_CLIENT_INT_H*/

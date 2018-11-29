@@ -34,8 +34,6 @@ DECLARE_TEST_MODES(init, set_data_sizes, no_fragmentation, fragmentation,
                    non_acl_passthrough_fragmentation, no_reassembly, reassembly,
                    non_acl_passthrough_reassembly);
 
-#define LOCAL_BLE_CONTROLLER_ID 1
-
 static const char* sample_data =
     "At this point they came in sight of thirty forty windmills that there are "
     "on plain, and "

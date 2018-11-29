@@ -180,6 +180,22 @@ static BT_HDR* make_ble_set_event_mask(const bt_event_mask_t* event_mask) {
   return packet;
 }
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+static BT_HDR* make_write_sync_flow_control_enable(uint8_t enable) {
+  uint8_t* stream;
+  const uint8_t parameter_size = 1;
+  BT_HDR* packet =
+      make_command(HCI_WRITE_SCO_FLOW_CTRL_ENABLE, parameter_size, &stream);
+
+  UINT8_TO_STREAM(stream, enable);
+  return packet;
+}
+
+static BT_HDR* make_read_sync_flow_control_enable(void) {
+  return make_command_no_params(HCI_READ_SCO_FLOW_CTRL_ENABLE);
+}
+#endif
+
 // Internal functions
 
 static BT_HDR* make_command_no_params(uint16_t opcode) {
@@ -232,7 +248,12 @@ static const hci_packet_factory_t interface = {
     make_ble_set_event_mask,
     make_read_local_supported_codecs,
     make_ble_read_offload_features_support,
-    make_read_scrambling_supported_freqs};
+    make_read_scrambling_supported_freqs,
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+    make_write_sync_flow_control_enable,
+    make_read_sync_flow_control_enable
+#endif
+    };
 
 const hci_packet_factory_t* hci_packet_factory_get_interface() {
   buffer_allocator = buffer_allocator_get_interface();

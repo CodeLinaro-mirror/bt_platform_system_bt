@@ -28,7 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
+#include <cutils/properties.h>
 #include "bt_common.h"
 #include "bt_types.h"
 #include "bt_utils.h"
@@ -43,6 +43,11 @@
 #include "osi/include/osi.h"
 #include "device/include/interop_config.h"
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+extern uint16_t sco_controller_xmit_window;
+extern uint8_t g_sco_flow_contorl_enable_flag;
+extern void btm_sco_check_send_pkts(tSCO_CONN* p_ccb);
+#endif
 static bool l2c_link_send_to_lower(tL2C_LCB* p_lcb, BT_HDR* p_buf,
                                    tL2C_TX_COMPLETE_CB_INFO* p_cbi);
 
@@ -1243,6 +1248,10 @@ void l2c_link_process_num_completed_pkts(uint8_t* p) {
   uint16_t handle;
   uint16_t num_sent;
   tL2C_LCB* p_lcb;
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  tSCO_CONN* p_ccb;
+  uint16_t sco_inx;
+#endif
 
   STREAM_TO_UINT8(num_handles, p);
 
@@ -1251,6 +1260,52 @@ void l2c_link_process_num_completed_pkts(uint8_t* p) {
     STREAM_TO_UINT16(num_sent, p);
 
     p_lcb = l2cu_find_lcb_by_handle(handle);
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+    if(0x1 == g_sco_flow_contorl_enable_flag)
+    {
+        if(NULL == p_lcb)
+        {
+            sco_inx = btm_find_scb_by_handle(handle);
+            p_ccb = &btm_cb.sco_cb.sco_db[sco_inx];
+            L2CAP_TRACE_EVENT("JNL - %s, sco_inx = %d,(with max %d) num_sent = %d, sco_controller_xmit_window: %d",
+                    __FUNCTION__, sco_inx, BTM_MAX_SCO_LINKS, num_sent, sco_controller_xmit_window);
+            if(sco_inx != BTM_MAX_SCO_LINKS)
+            {
+                sco_controller_xmit_window += num_sent;
+                L2CAP_TRACE_ERROR("JNL - %s, sco_controller_xmit_window: %d ",
+                        __FUNCTION__, sco_controller_xmit_window);
+                btm_sco_check_send_pkts(p_ccb) ;
+            }
+        }
+    }
+#endif
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+    if ( property_get_bool("persist.service.bt.hfp.client", true) ) {
+        if(0x1 == g_sco_flow_contorl_enable_flag)
+        {
+            /*if sco flow control is enable, handle the event*/
+            if(NULL == p_lcb)
+            {
+                /*handle soc data here*/
+                sco_inx = btm_find_scb_by_handle(handle);
+                p_ccb = &btm_cb.sco_cb.sco_db[sco_inx];
+
+                L2CAP_TRACE_EVENT("JNL - %s, sco_inx = %d,(with max %d) num_sent = %d, sco_controller_xmit_window: %d",
+                    __FUNCTION__, sco_inx, BTM_MAX_SCO_LINKS, num_sent, sco_controller_xmit_window);
+                if(sco_inx != BTM_MAX_SCO_LINKS)
+                {
+                    /*This is a sco event*/
+                    sco_controller_xmit_window += num_sent;
+                    L2CAP_TRACE_ERROR("JNL - %s, sco_controller_xmit_window: %d ",
+                            __FUNCTION__, sco_controller_xmit_window);
+                    btm_sco_check_send_pkts(p_ccb) ;
+                }
+            }
+        }
+    }
+#endif
+
 
     /* Callback for number of completed packet event    */
     /* Originally designed for [3DSG]                   */

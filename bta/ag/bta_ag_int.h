@@ -29,9 +29,78 @@
 #include "bta_api.h"
 #include "bta_sys.h"
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+#include "bt_trace.h"
+#include "bt_utils.h"
+#include "bta_ag_api.h"
+#include "device/include/esco_parameters.h"
+#include "osi/include/osi.h"
+#include "osi/include/properties.h"
+#include <btm_int.h>
+
+#include "osi/include/alarm.h"
+#include "osi/include/thread.h"
+#include <linux/ioctl.h>
+#include <linux/types.h>
+#include "utils/include/bt_utils.h"
+#endif
+
 /*****************************************************************************
  *  Constants
  ****************************************************************************/
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+/********************************************************************/
+#define SCO_TEST_TAG "SCO_TEST_TAG"
+#define BT_SCO_TX_FILE_PATH_PROPERTY "persist.bluetooth.sco.txpath"
+#define BT_SCO_RX_FILE_PATH_PREFIX_PROPERTY "persist.bluetooth.sco.rxpath"
+#define BT_SCO_TEST_LOOP_PROPERTY "persist.bluetooth.sco.test.loop"
+
+/*local pcm file, raw data*/
+#define DEFAULT_SCO_TX_FILE_PATH "/data/misc/bluetooth/logs/talking.8bit.single.44k.pcm"
+#define DEFAULT_SCO_RX_FILE_PATH_PREFIX "/data/misc/bluetooth/logs/rx_sco"
+#define DEFAULT_SCO_TEST_LOOP "1"
+
+/*save send out data to the file, before call "send_voice_data"*/
+#define LOCAL_PCM_WRITE_FILE_PATH "/data/misc/bluetooth/logs/write.pcm"
+#define LOCAL_PCM_RX_SCO_DATA_FILE_PATH "/data/misc/bluetooth/logs/rx_sco"
+
+//the tx data rate will be: SCO_TEST_TIMER_MS ms / PCM_BYTES_PER_READ_FILE Bytes
+#define BTM_SCO_DATA_SIZE_MAX 240 /*sco data len mush less than 240*/
+#define BD_ADDR_LEN 6
+
+
+/*These parameters for genoa*/
+#define SCO_AG_CI_RX_DATA_LENGTH 500
+#define SCO_TOTAL_XMIT_WIN    4 /*fixed value*/
+#define SCO_TEST_TIMER_MS     10 /*ms*/
+#define PKT_NUM_PERI_TIMER_UART  3/*2-no flow control*//*3-flow control*/
+#define PKT_NUM_PERI_TIMER_USB  5
+#define TX_BYTES_PER_PKT            240
+#define TX_BYTES_PER_PKT_CVSD            60/*240*/
+#define TX_BYTES_PER_PKT_MSBC            120/*240*/
+#define TX_BYTES_PER_PKT_CVSD_USB            48
+#define TX_BYTES_PER_PKT_MSBC_USB            96
+#endif
+
+#define READ_BUFFER_SIZE_MAX PKT_NUM_PERI_TIMER_UART*TX_BYTES_PER_PKT_MSBC+10
+
+#define PCM_LOG_RATE_LIMIT  20
+#define SCO_TRANSMIT_ON_HOLD_MAX  10
+
+#define SCO_FLOW_CONTROL_DISABLE 0x0
+#define SCO_FLOW_CONTROL_ENABLE 0x1
+
+#define SCO_TEST_DELAY_COUNT 2
+#define SCO_TEST_LOOP_MAX  200
+
+
+/*For SCO Socket/btusb*/
+#define HCI_UPDATE_VOICE_CHANNEL     _IOW('H', 232, int)
+
+#define BTPROTO_HCI 1
+#define BTPROTO_SCO    2
+
+/********************************************************************/
 /* Number of SCBs (AG service instances that can be registered) */
 #ifndef BTA_AG_NUM_SCB
 #define BTA_AG_NUM_SCB 2
@@ -95,6 +164,7 @@ enum {
   BTA_AG_SVC_TIMEOUT_EVT,
   BTA_AG_CI_SCO_DATA_EVT,
   BTA_AG_CI_SLC_READY_EVT,
+  BTA_AG_SEND_VOICE_DATA_EVT,
   BTA_AG_MAX_EVT,
 
   /* these events are handled outside of the state machine */
@@ -133,6 +203,71 @@ enum {
 /*****************************************************************************
  *  Data types
  ****************************************************************************/
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+
+typedef enum{
+    BT_DEFAULT_INTERFACE = 0,
+    BT_SMD_INTERFACE = BT_DEFAULT_INTERFACE,
+    BT_UART_INTERFACE,
+    BT_USB_INTERFACE
+}BluetoothIntfType;
+
+typedef enum{
+    TEST_CLOSE = 0,
+    TEST_IN_CONTROL_INIT = 1,
+    TEST_DONE_CONTROL_INIT,
+    TEST_IN_INTF_UPDATE,
+    TEST_DONE_INTF_UPDATE,
+    TEST_START,
+    TEST_STATUS_UNKNOWN = 0xFF,
+}ScoTestStatus;
+
+/*data channel status*/
+typedef enum{
+    CH_DISABLE = 0,
+    CH_ENABLE = 1,
+    CH_STATUS_UNKNOWN = 0xFF,
+}ScoDataChStatus;
+
+typedef struct {
+    bt_soc_type soc_type;
+    BluetoothIntfType intf_type;
+    ScoTestStatus sco_test_status;
+    ScoDataChStatus sco_ch_status;
+    RawAddress peer_addr;
+    alarm_t* pcm_timer;
+    uint16_t voice_settings;
+    int32_t pkt_size;
+    int32_t pkt_num_per_trans;
+    char tx_file_path[PROPERTY_VALUE_MAX];
+    int32_t tx_file_fd;
+    int32_t pcm_write_fd;
+    char rx_save_path[PROPERTY_VALUE_MAX+10];
+    int32_t rx_save_fd;
+    uint32_t tx_pkt_error_cnt;
+    char sco_test_loop_char[PROPERTY_VALUE_MAX];
+    uint32_t sco_test_loop;
+    uint16_t codec_type;
+}pcm_file_t;
+
+
+typedef struct {
+  bt_soc_type soc_type;
+  char* soc_name;
+} soc_type_node;
+
+
+#define SCO_TRACE_DEBUG_RATE(cnt,rate,args...)                                  \
+do {                                                                                                     \
+  if (appl_trace_level >= BT_TRACE_LEVEL_DEBUG && (cnt%rate == 0))    \
+    LogMsg(TRACE_CTRL_GENERAL | TRACE_LAYER_NONE | TRACE_ORG_APPL | \
+        TRACE_TYPE_ERROR,\
+        ##args); \
+  } while(0);
+
+#endif
+
 
 /* data type for BTA_AG_API_ENABLE_EVT */
 typedef struct {
@@ -192,8 +327,8 @@ typedef struct {
 
 /* data type for BTA_AG_CI_RX_WRITE_EVT */
 typedef struct {
-  BT_HDR hdr;
-  //    char            p_data[BTA_AG_MTU+1];
+    BT_HDR hdr;
+    char p_data[SCO_AG_CI_RX_DATA_LENGTH];
 } tBTA_AG_CI_RX_WRITE;
 
 /* union of all event datatypes */
@@ -207,6 +342,9 @@ typedef union {
   tBTA_AG_DISC_RESULT disc_result;
   tBTA_AG_RFC rfc;
   tBTA_AG_CI_RX_WRITE ci_rx_write;
+#if defined(BTM_SCO_HCI_INCLUDED == TRUE)
+    tBTA_AG_VOICE_DATA voice_data;
+#endif
 } tBTA_AG_DATA;
 
 /* type for each profile */
@@ -314,9 +452,24 @@ extern tBTA_AG_CB bta_ag_cb;
 extern tBTA_AG_CFG* p_bta_ag_cfg;
 extern const tBTA_AG_HF_IND bta_ag_local_hf_ind_cfg[];
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+/********************************************************************/
+extern pcm_file_t pcm_file_g;
+extern uint16_t sco_controller_xmit_window;
+extern uint16_t sco_tx_pending_cnt;
+/********************************************************************/
+#endif
+
 /*****************************************************************************
  *  Function prototypes
  ****************************************************************************/
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+extern int32_t bta_sco_test_intf_status_update(void);
+extern int32_t bta_sco_test_intf_status_update(const RawAddress& peer_addr);
+extern void bta_sco_test_start(const RawAddress& peer_addr);
+extern void bta_sco_test_end(void);
+extern void bta_sco_test_save_voice_2_file(uint8_t* p_data, uint8_t len);
+#endif
 
 /* main functions */
 extern void bta_ag_scb_dealloc(tBTA_AG_SCB* p_scb);
@@ -402,5 +555,9 @@ extern void bta_ag_ci_sco_data(tBTA_AG_SCB* p_scb, tBTA_AG_DATA* p_data);
 extern void bta_ag_ci_rx_data(tBTA_AG_SCB* p_scb, tBTA_AG_DATA* p_data);
 extern void bta_ag_rcvd_slc_ready(tBTA_AG_SCB* p_scb, tBTA_AG_DATA* p_data);
 extern void bta_ag_set_sco_allowed(tBTA_AG_DATA* p_data);
-
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+extern void bta_ag_sco_data_get(uint16_t sco_inx, uint8_t *p_data, uint8_t len);
+extern void bta_ag_send_voice_data(tBTA_AG_SCB* p_scb, tBTA_AG_DATA  *p_buf);
+extern bool bta_ag_hdl_sendvoice_event(tBTA_AG_DATA *p_data);
+#endif
 #endif /* BTA_AG_INT_H */

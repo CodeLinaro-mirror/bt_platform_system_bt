@@ -39,6 +39,11 @@
 #include "osi/include/properties.h"
 
 #if (BTM_SCO_INCLUDED == TRUE)
+#include "osi/include/buffer.h"
+
+extern void bta_hf_client_sco_data_get(uint16_t sco_inx, uint8_t *p_data, uint8_t len);
+extern uint16_t sco_controller_xmit_window;
+extern uint16_t sco_tx_pending_cnt;
 
 /******************************************************************************/
 /*               L O C A L    D A T A    D E F I N I T I O N S                */
@@ -53,6 +58,14 @@
 #define SCO_ST_PEND_UNPARK 6
 #define SCO_ST_PEND_ROLECHANGE 7
 #define SCO_ST_PEND_MODECHANGE 8
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+extern uint16_t sco_controller_xmit_window;
+extern uint16_t sco_tx_pending_cnt;
+#ifndef HCI_SCO_DATA_TO_LOWER
+#define HCI_SCO_DATA_TO_LOWER(p)    bte_main_hci_send((BT_HDR *)(p), BT_EVT_TO_LM_HCI_SCO);
+#endif
+#endif
 
 static char value[PROPERTY_VALUE_MAX];
 /******************************************************************************/
@@ -82,10 +95,70 @@ void btm_sco_flush_sco_data(uint16_t sco_inx) {
       osi_free(p_buf);
   }
 }
-}
 #else
 void btm_sco_flush_sco_data(UNUSED_ATTR uint16_t sco_inx) {}
 #endif
+
+#if BTM_SCO_HCI_INCLUDED == TRUE
+/*******************************************************************************
+**
+** Function         btm_sco_received
+**
+** Description      Transfer SCO pakcet data from HCI to BTA.
+**
+** Parameter
+**                  p_sco_data_cb: callback function or SCO data if path is set
+**                                 to transport.
+**
+** Returns          BTM_SUCCESS if the successful.
+**
+**
+*******************************************************************************/
+void btm_sco_received(uint16_t sco_inx, BT_HDR *p_data, tBTM_SCO_DATA_FLAG status)
+{
+    /* uint8_t *ptr = ((uint8_t*)(p_data + 1) + p_data->offset); */
+    uint32_t pkt_len = p_data->len;
+
+    BTM_TRACE_ERROR("%s : Transfer SCO pakcet data from HCI to BTA, offset %u, len %u\n",
+               __FUNCTION__, p_data->offset, pkt_len);
+    /*BTM_TRACE_ERROR("pData: %x %x %x %x \n", ptr[0], ptr[1], ptr[2], ptr[3]);*/
+
+    if(pkt_len > (HCI_SCO_PREAMBLE_SIZE+BTM_SCO_DATA_SIZE_MAX)
+        || pkt_len <= HCI_SCO_PREAMBLE_SIZE)
+    {
+        BTM_TRACE_ERROR("%s: len(%d) illegal, simply drop (max=243)\n", __FUNCTION__, pkt_len);
+        goto free_pkt;
+    }
+    bta_hf_client_sco_data_get(sco_inx, ((uint8_t*)(p_data + 1) + p_data->offset + 3), p_data->len - 3);
+free_pkt:
+    osi_free(p_data);
+}
+
+/*******************************************************************************
+**
+** Function         BTM_SetScoRxCback
+**
+** Description      This function registers SCO rx data callback if SCO over HCI is enabled.
+**
+** Parameter
+**                  enable: enable or disable callback function
+**
+** Returns          BTM_SUCCESS if the successful.
+**
+**
+*******************************************************************************/
+tBTM_STATUS BTM_SetScoRxCback(int enable)
+{
+    if (enable) {
+        btm_cb.sco_cb.p_data_cb = btm_sco_received;
+     } else {
+        btm_cb.sco_cb.p_data_cb = NULL;
+    }
+    return (BTM_SUCCESS);
+}
+
+#endif
+
 /*******************************************************************************
  *
  * Function         btm_sco_init
@@ -104,7 +177,11 @@ void btm_sco_init(void) {
   btm_cb.sco_cb.sco_disc_reason = BTM_INVALID_SCO_DISC_REASON;
   btm_cb.sco_cb.def_esco_parms = esco_parameters_for_codec(ESCO_CODEC_CVSD);
   btm_cb.sco_cb.def_esco_parms.max_latency_ms = 12;
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  btm_cb.sco_cb.sco_route = ESCO_DATA_PATH_HCI;
+#else
   btm_cb.sco_cb.sco_route = ESCO_DATA_PATH_PCM;
+#endif
 }
 
 /*******************************************************************************
@@ -220,10 +297,40 @@ static void btm_esco_conn_rsp(uint16_t sco_inx, uint8_t hci_status,
  * Returns          void
  *
  ******************************************************************************/
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+void btm_sco_check_send_pkts(tSCO_CONN* p_ccb)
+{
+  /* If there is data to send, send it now */
+  BT_HDR* p_buf;
+  if(sco_controller_xmit_window == 0)
+  {
+      BTM_TRACE_API("JNL- %s, sco_controller_xmit_window = 0, sco_tx_pending_cnt = %d!stop",
+               __FUNCTION__, sco_tx_pending_cnt);
+      return;
+  }
+  else
+  {
+      BTM_TRACE_API("JNL- %s, sco_controller_xmit_window = %d, sco_tx_pending_cnt = %d",
+               __FUNCTION__, sco_controller_xmit_window, sco_tx_pending_cnt);
+  }
+
+  while( sco_controller_xmit_window > 0 &&  sco_tx_pending_cnt > 0 ) {
+      p_buf = (BT_HDR*)fixed_queue_try_dequeue(p_ccb->xmit_data_q);
+      if(p_buf == NULL) {
+          BTM_TRACE_API("%s Null data",__func__);
+          break;
+      }
+      sco_controller_xmit_window --;
+      sco_tx_pending_cnt --;
+      bte_main_hci_send((BT_HDR *)(p_buf), BT_EVT_TO_LM_HCI_SCO);
+  }
+}
+#else
 void btm_sco_check_send_pkts(uint16_t sco_inx) {
   tSCO_CB* p_cb = &btm_cb.sco_cb;
   tSCO_CONN* p_ccb = &p_cb->sco_db[sco_inx];
 
+  BTM_TRACE_DEBUG("%s Enter",__func__);
   /* If there is data to send, send it now */
   BT_HDR* p_buf;
   while ((p_buf = (BT_HDR*)fixed_queue_try_dequeue(p_ccb->xmit_data_q)) !=
@@ -236,6 +343,7 @@ void btm_sco_check_send_pkts(uint16_t sco_inx) {
     HCI_SCO_DATA_TO_LOWER(p_buf);
   }
 }
+#endif
 #endif /* BTM_SCO_HCI_INCLUDED == TRUE */
 
 /*******************************************************************************
@@ -302,7 +410,8 @@ void btm_route_sco_data(BT_HDR* p_msg) {
  *
  ******************************************************************************/
 #if (BTM_SCO_HCI_INCLUDED == TRUE && BTM_MAX_SCO_LINKS > 0)
-tBTM_STATUS BTM_WriteScoData(uint16_t sco_inx, BT_HDR* p_buf) {
+tBTM_STATUS BTM_WriteScoData(uint16_t sco_inx, BT_HDR* p_buf)
+{
   tSCO_CONN* p_ccb = &btm_cb.sco_cb.sco_db[sco_inx];
   uint8_t* p;
   tBTM_STATUS status = BTM_SUCCESS;
@@ -332,10 +441,14 @@ tBTM_STATUS BTM_WriteScoData(uint16_t sco_inx, BT_HDR* p_buf) {
 
       UINT8_TO_STREAM(p, (uint8_t)p_buf->len);
       p_buf->len += HCI_SCO_PREAMBLE_SIZE;
-
+      BTM_TRACE_DEBUG("%s: p_buf length : %d", __func__,p_buf->len);
       fixed_queue_enqueue(p_ccb->xmit_data_q, p_buf);
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+      btm_sco_check_send_pkts(p_ccb);
+#else
       btm_sco_check_send_pkts(sco_inx);
+#endif
     }
   } else {
     osi_free(p_buf);
@@ -351,6 +464,52 @@ tBTM_STATUS BTM_WriteScoData(uint16_t sco_inx, BT_HDR* p_buf) {
 tBTM_STATUS BTM_WriteScoData(UNUSED_ATTR uint16_t sco_inx,
                              UNUSED_ATTR BT_HDR* p_buf) {
   return (BTM_NO_RESOURCES);
+}
+#endif
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+/*******************************************************************************
+**
+** Function         BTM_ConfigScoPath
+**
+** Description      This function enable/disable SCO over HCI and registers SCO
+**                  data callback if SCO over HCI is enabled.
+**
+** Parameter        path: SCO or HCI
+**                  p_sco_data_cb: callback function or SCO data if path is set
+**                                 to transport.
+**                  p_pcm_param: pointer to the PCM interface parameter. If a NULL
+**                               pointer is used, PCM parameter maintained in
+**                               the control block will be used; otherwise update
+**                               control block value.
+**                  err_data_rpt: Lisbon feature to enable the erronous data report
+**                                or not.
+**
+** Returns          BTM_SUCCESS if the successful.
+**                  BTM_NO_RESOURCES: no rsource to start the command.
+**                  BTM_ILLEGAL_VALUE: invalid callback function pointer.`
+**                  BTM_CMD_STARTED :Command sent. Waiting for command cmpl event.
+**
+**
+*******************************************************************************/
+//extern
+tBTM_STATUS BTM_ConfigScoPath (esco_data_path_t path,
+                               tBTM_SCO_DATA_CB *p_sco_data_cb,
+                               tBTM_SCO_PCM_PARAM *p_pcm_param,
+                               bool err_data_rpt)
+{
+    UNUSED(err_data_rpt);
+    UNUSED(p_pcm_param);
+    btm_cb.sco_cb.sco_route = path;
+    if (path == ESCO_DATA_PATH_PCM) {
+        return BTM_SUCCESS;
+    } else if (path == ESCO_DATA_PATH_HCI) {
+        if (p_sco_data_cb) {
+            btm_cb.sco_cb.p_data_cb = p_sco_data_cb;
+        }
+    }
+
+    return BTM_SUCCESS;
 }
 #endif
 

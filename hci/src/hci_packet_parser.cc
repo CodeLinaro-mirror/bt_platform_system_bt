@@ -42,7 +42,22 @@ static void parse_generic_command_complete(BT_HDR* response) {
     buffer_allocator->free(response);
   }
 }
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+static void parse_read_buffer_size_response(BT_HDR* response,
+                                            uint16_t* data_size_ptr,
+                                            uint16_t* acl_buffer_count_ptr,
+                                            uint16_t* sco_data_size_ptr) {
+  uint8_t* stream = read_command_complete_header(response, HCI_READ_BUFFER_SIZE,
+                                                 7 /* bytes after */);
+  CHECK(stream != NULL);
+  STREAM_TO_UINT16(*data_size_ptr, stream);
+  STREAM_SKIP_UINT8(stream);  /* skip the sco packet length */
+  STREAM_TO_UINT16(*acl_buffer_count_ptr, stream);
+  STREAM_TO_UINT16(*sco_data_size_ptr, stream);
 
+  buffer_allocator->free(response);
+}
+#else
 static void parse_read_buffer_size_response(BT_HDR* response,
                                             uint16_t* data_size_ptr,
                                             uint16_t* acl_buffer_count_ptr) {
@@ -55,6 +70,7 @@ static void parse_read_buffer_size_response(BT_HDR* response,
 
   buffer_allocator->free(response);
 }
+#endif
 
 static void parse_read_local_version_info_response(BT_HDR* response,
                                                    bt_version_t* bt_version) {
@@ -243,6 +259,17 @@ static void parse_ble_read_number_of_supported_advertising_sets(
   buffer_allocator->free(response);
 }
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+static void parse_read_sync_flow_control_enable(BT_HDR* response,
+                                            uint8_t* sco_flow_control_enable) {
+  uint8_t* stream = read_command_complete_header(response, HCI_READ_SCO_FLOW_CTRL_ENABLE,
+                                                 1 /* bytes after */);
+  CHECK(stream != NULL);
+  STREAM_TO_UINT8(*sco_flow_control_enable, stream);
+
+  buffer_allocator->free(response);
+}
+#endif
 // Internal functions
 
 static uint8_t* read_command_complete_header(BT_HDR* response,
@@ -302,7 +329,11 @@ static const hci_packet_parser_t interface = {
     parse_ble_read_number_of_supported_advertising_sets,
     parse_read_local_supported_codecs_response,
     parse_ble_read_offload_features_response,
-    parse_read_scrambling_supported_freqs_response};
+    parse_read_scrambling_supported_freqs_response,
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+    parse_read_sync_flow_control_enable
+#endif
+    };
 
 const hci_packet_parser_t* hci_packet_parser_get_interface() {
   buffer_allocator = buffer_allocator_get_interface();

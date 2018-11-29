@@ -90,32 +90,38 @@ static void bta_ag_create_pending_sco(tBTA_AG_SCB* p_scb, bool is_local);
  *
  ******************************************************************************/
 static void bta_ag_sco_conn_cback(uint16_t sco_idx) {
-  uint16_t handle;
-  tBTA_AG_SCB* p_scb;
 
-  /* match callback to scb; first check current sco scb */
-  if (bta_ag_cb.sco.p_curr_scb != NULL && bta_ag_cb.sco.p_curr_scb->in_use) {
-    handle = bta_ag_scb_to_idx(bta_ag_cb.sco.p_curr_scb);
-  }
-  /* then check for scb connected to this peer */
-  else {
+    uint16_t handle;
+    tBTA_AG_SCB* p_scb;
+
+    APPL_TRACE_DEBUG("%s Entered",__func__);
+    /* match callback to scb; first check current sco scb */
+    if (bta_ag_cb.sco.p_curr_scb != NULL && bta_ag_cb.sco.p_curr_scb->in_use) {
+        handle = bta_ag_scb_to_idx(bta_ag_cb.sco.p_curr_scb);
+    } else {     /* then check for scb connected to this peer */
     /* Check if SLC is up */
-    handle = bta_ag_idx_by_bdaddr(BTM_ReadScoBdAddr(sco_idx));
-    p_scb = bta_ag_scb_by_idx(handle);
-    if (p_scb && !p_scb->svc_conn) handle = 0;
-  }
+        handle = bta_ag_idx_by_bdaddr(BTM_ReadScoBdAddr(sco_idx));
+        p_scb = bta_ag_scb_by_idx(handle);
+        if (p_scb && !p_scb->svc_conn) handle = 0;
+    }
 
-  if (handle != 0) {
-    BT_HDR* p_buf = (BT_HDR*)osi_malloc(sizeof(BT_HDR));
-    p_buf->event = BTA_AG_SCO_OPEN_EVT;
-    p_buf->layer_specific = handle;
-    bta_sys_sendmsg(p_buf);
-  } else {
-    /* no match found; disconnect sco, init sco variables */
-    bta_ag_cb.sco.p_curr_scb = NULL;
-    bta_ag_cb.sco.state = BTA_AG_SCO_SHUTDOWN_ST;
-    BTM_RemoveSco(sco_idx);
-  }
+    if (handle != 0) {
+        BT_HDR* p_buf = (BT_HDR*)osi_malloc(sizeof(BT_HDR));
+        p_buf->event = BTA_AG_SCO_OPEN_EVT;
+        p_buf->layer_specific = handle;
+        bta_sys_sendmsg(p_buf);
+        APPL_TRACE_DEBUG("%s befre status update",__func__);
+        const RawAddress* addrp = BTM_ReadScoBdAddr(sco_idx);
+        const RawAddress addr = *addrp;
+        bta_sco_test_intf_status_update(addr);
+    } else {
+        /* no match found; disconnect sco, init sco variables */
+        APPL_TRACE_DEBUG("%s no match found, disconnect sco",__func__);
+        bta_ag_cb.sco.p_curr_scb = NULL;
+        bta_ag_cb.sco.state = BTA_AG_SCO_SHUTDOWN_ST;
+        bta_sco_test_end();
+        BTM_RemoveSco(sco_idx);
+    }
 }
 
 /*******************************************************************************
@@ -158,12 +164,13 @@ static void bta_ag_sco_disc_cback(uint16_t sco_idx) {
 
   if (handle != 0) {
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
-
-    tBTM_STATUS status =
-        BTM_ConfigScoPath(ESCO_DATA_PATH_PCM, NULL, NULL, true);
-    APPL_TRACE_DEBUG("%s: sco close config status = %d", __func__, status);
-    /* SCO clean up here */
-    bta_dm_sco_co_close();
+    if( property_get_bool("persist.service.bt.hfp.client", false)) {
+        tBTM_STATUS status =
+                BTM_ConfigScoPath(ESCO_DATA_PATH_PCM, NULL, NULL, true);
+        APPL_TRACE_DEBUG("%s: sco close config status = %d", __func__, status);
+        /* SCO clean up here */
+        bta_dm_sco_co_close();
+    }
 #endif
 
     /* Restore settings */
@@ -221,6 +228,8 @@ static void bta_ag_sco_disc_cback(uint16_t sco_idx) {
       bta_ag_cb.sco.state = BTA_AG_SCO_SHUTDOWN_ST;
     }
   }
+
+  bta_sco_test_end();
 }
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
 /*******************************************************************************
@@ -234,13 +243,22 @@ static void bta_ag_sco_disc_cback(uint16_t sco_idx) {
  *
  ******************************************************************************/
 static void bta_ag_sco_read_cback(uint16_t sco_inx, BT_HDR* p_data,
-                                  tBTM_SCO_DATA_FLAG status) {
-  if (status != BTM_SCO_DATA_CORRECT) {
-    APPL_TRACE_DEBUG("%s: status %d", __func__, status);
+        tBTM_SCO_DATA_FLAG status)
+{
+  if( property_get_bool("persist.service.bt.hfp.client", true)) {
+      return;
   }
 
+  if (status != BTM_SCO_DATA_CORRECT) {
+      APPL_TRACE_DEBUG("%s: status %d", __func__, status);
+  }
+
+  uint8_t* voice_data = reinterpret_cast<uint8_t*>(((uint8_t*)(p_data + 1) + p_data->offset + 3));
+  bta_sco_test_save_voice_2_file(voice_data, p_data->len-3);
+
   /* Callout function must free the data. */
-  bta_dm_sco_co_in_data(p_data, status);
+
+  osi_free(p_data);
 }
 #endif
 /*******************************************************************************
@@ -370,12 +388,13 @@ static void bta_ag_cback_sco(tBTA_AG_SCB* p_scb, uint8_t event) {
  * Returns          void
  *
  ******************************************************************************/
-static void bta_ag_create_sco(tBTA_AG_SCB* p_scb, bool is_orig) {
+static void bta_ag_create_sco(tBTA_AG_SCB* p_scb, bool is_orig)
+{
   APPL_TRACE_DEBUG(
-      "%s: BEFORE codec_updated=%d, codec_fallback=%d, "
-      "sco_codec=%d, peer_codec=%d, msbc_settings=%d",
-      __func__, p_scb->codec_updated, p_scb->codec_fallback, p_scb->sco_codec,
-      p_scb->peer_codecs, p_scb->codec_msbc_settings);
+    "%s: BEFORE codec_updated=%d, codec_fallback=%d, "
+    "sco_codec=%d, peer_codec=%d, msbc_settings=%d",
+    __func__, p_scb->codec_updated, p_scb->codec_fallback, p_scb->sco_codec,
+    p_scb->peer_codecs, p_scb->codec_msbc_settings);
   tBTA_AG_PEER_CODEC esco_codec = BTA_AG_CODEC_CVSD;
 
   /* Make sure this SCO handle is not already in use */
@@ -448,11 +467,13 @@ static void bta_ag_create_sco(tBTA_AG_SCB* p_scb, bool is_orig) {
                    __func__, is_orig, p_scb->sco_idx, status,
                    params.packet_types);
   }
+
   APPL_TRACE_DEBUG(
       "%s: AFTER codec_updated=%d, codec_fallback=%d, "
-      "sco_codec=%d, peer_codec=%d, msbc_settings=%d",
-      __func__, p_scb->codec_updated, p_scb->codec_fallback, p_scb->sco_codec,
+      "sco_codec=%d, peer_codec=%d, msbc_settings=%d", __func__,
+      p_scb->codec_updated, p_scb->codec_fallback, p_scb->sco_codec,
       p_scb->peer_codecs, p_scb->codec_msbc_settings);
+
 }
 
 /*******************************************************************************
@@ -505,10 +526,15 @@ static void bta_ag_create_pending_sco(tBTA_AG_SCB* p_scb, bool is_local) {
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
     /* initialize SCO setup, no voice setting for AG, data rate <==> sample
      * rate */
-    BTM_ConfigScoPath(params.input_data_path, bta_ag_sco_read_cback, NULL,
-                      TRUE);
-#endif
+    if(property_get_bool("persist.service.bt.hfp.client", false)) {
 
+        BTM_ConfigScoPath(ESCO_DATA_PATH_HCI, bta_ag_sco_read_cback, NULL,
+                      TRUE);
+    } else {
+        BTM_ConfigScoPath(ESCO_DATA_PATH_PCM, bta_ag_sco_read_cback, NULL,
+                  TRUE);
+    }
+#endif
     tBTM_STATUS status = BTM_CreateSco(
         &p_scb->peer_addr, true, params.packet_types, &p_scb->sco_idx,
         bta_ag_sco_conn_cback, bta_ag_sco_disc_cback);
@@ -596,42 +622,45 @@ void bta_ag_codec_negotiate(tBTA_AG_SCB* p_scb) {
  *
  ******************************************************************************/
 static void bta_ag_sco_event(tBTA_AG_SCB* p_scb, uint8_t event) {
-  tBTA_AG_SCO_CB* p_sco = &bta_ag_cb.sco;
+    tBTA_AG_SCO_CB* p_sco = &bta_ag_cb.sco;
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
-  BT_HDR* p_buf;
+    BT_HDR* p_buf;
 #endif
 
 #if (BTA_AG_SCO_DEBUG == TRUE)
-  uint8_t in_state = p_sco->state;
+    uint8_t in_state = p_sco->state;
 
-  if (event != BTA_AG_SCO_CI_DATA_E) {
-    APPL_TRACE_IMP("%s: SCO Index 0x%04x, State %d (%s), Event %d (%s)",
-                     __func__, p_scb->sco_idx, p_sco->state,
-                     bta_ag_sco_state_str(p_sco->state), event,
-                     bta_ag_sco_evt_str(event));
-  }
+    if (event != BTA_AG_SCO_CI_DATA_E) {
+        APPL_TRACE_IMP("%s: SCO Index 0x%04x, State %d (%s), Event %d (%s)",
+                __func__, p_scb->sco_idx, p_sco->state,
+                bta_ag_sco_state_str(p_sco->state), event,
+                bta_ag_sco_evt_str(event));
+    }
 #else
-  if (event != BTA_AG_SCO_CI_DATA_E) {
-    APPL_TRACE_IMP("%s: SCO Index 0x%04x, State %d, Event %d", __func__,
-                     p_scb->sco_idx, p_sco->state, event);
-  }
+    if (event != BTA_AG_SCO_CI_DATA_E) {
+        APPL_TRACE_IMP("%s: SCO Index 0x%04x, State %d, Event %d", __func__,
+                p_scb->sco_idx, p_sco->state, event);
+    }
 #endif
 
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
-  if (event == BTA_AG_SCO_CI_DATA_E) {
-    while (true) {
-      bta_dm_sco_co_out_data(&p_buf);
-      if (p_buf) {
-        if (p_sco->state == BTA_AG_SCO_OPEN_ST)
-          BTM_WriteScoData(p_sco->p_curr_scb->sco_idx, p_buf);
-        else
-          osi_free(p_buf);
-      } else
-        break;
-    }
+    if( property_get_bool("persist.service.bt.hfp.client", false)) {
+        if (event == BTA_AG_SCO_CI_DATA_E) {
+        APPL_TRACE_ERROR("%s BTA_AG_SCO_CI_DATA_E",__func__);
+            while (true) {
+                bta_dm_sco_co_out_data(&p_buf);
+                if (p_buf) {
+                    if (p_sco->state == BTA_AG_SCO_OPEN_ST)
+                        BTM_WriteScoData(p_sco->p_curr_scb->sco_idx, p_buf);
+                    else
+                        osi_free(p_buf);
+                } else
+                    break;
+            }
 
-    return;
-  }
+            return;
+        }
+    }
 #endif
 
   switch (p_sco->state) {
@@ -1171,6 +1200,13 @@ static void bta_ag_sco_event(tBTA_AG_SCB* p_scb, uint8_t event) {
                            bta_ag_sco_evt_str(event));
   }
 #endif
+  if(BTA_AG_SCO_OPEN_ST == p_sco->state)
+  {
+      APPL_TRACE_ERROR("%s before test start",__func__);
+      const RawAddress* addrp = BTM_ReadScoBdAddr(p_sco->p_curr_scb->sco_idx);
+      const RawAddress addr = *addrp;
+      bta_sco_test_start(addr);    // requires peer addr
+  }
 }
 
 /*******************************************************************************
@@ -1214,8 +1250,16 @@ bool bta_ag_sco_is_opening(tBTA_AG_SCB* p_scb) {
  * Returns          void
  *
  ******************************************************************************/
-void bta_ag_sco_listen(tBTA_AG_SCB* p_scb, UNUSED_ATTR tBTA_AG_DATA* p_data) {
-  bta_ag_sco_event(p_scb, BTA_AG_SCO_LISTEN_E);
+void bta_ag_sco_listen(tBTA_AG_SCB* p_scb,  tBTA_AG_DATA* p_data)
+{
+
+    if(p_scb == nullptr) {
+        tBTA_AG_CI_RX_WRITE* data = (tBTA_AG_CI_RX_WRITE*)(p_data);
+        tBTA_AG_SCO_CB* p_sco = &bta_ag_cb.sco;
+        BTM_WriteScoData(p_sco->p_curr_scb->sco_idx, &data->hdr);
+        return;
+    }
+    bta_ag_sco_event(p_scb, BTA_AG_SCO_LISTEN_E);
 }
 
 /*******************************************************************************
@@ -1326,8 +1370,10 @@ void bta_ag_sco_conn_open(tBTA_AG_SCB* p_scb,
 
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
   /* open SCO codec if SCO is routed through transport */
+    if( property_get_bool("persist.service.bt.hfp.client", false)) {
   bta_dm_sco_co_open(bta_ag_scb_to_idx(p_scb), BTA_SCO_OUT_PKT_SIZE,
                      BTA_AG_CI_SCO_DATA_EVT);
+    }
 #endif
 
   /* call app callback */
@@ -1406,8 +1452,10 @@ void bta_ag_sco_conn_rsp(tBTA_AG_SCB* p_scb,
     bta_sys_sco_use(BTA_ID_AG, p_scb->app_id, p_scb->peer_addr);
     /* When HS initiated SCO, it cannot be WBS. */
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
-    /* Configure the transport being used */
-    BTM_ConfigScoPath(resp.input_data_path, bta_ag_sco_read_cback, NULL, TRUE);
+  if( property_get_bool("persist.service.bt.hfp.client", false)) {
+      /* Configure the transport being used */
+      BTM_ConfigScoPath(ESCO_DATA_PATH_HCI, bta_ag_sco_read_cback, NULL, TRUE);
+  }
 #endif
   }
 
@@ -1430,7 +1478,9 @@ void bta_ag_sco_conn_rsp(tBTA_AG_SCB* p_scb,
 void bta_ag_ci_sco_data(UNUSED_ATTR tBTA_AG_SCB* p_scb,
                         UNUSED_ATTR tBTA_AG_DATA* p_data) {
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
+    if( property_get_bool("persist.service.bt.hfp.client", false)) {
   bta_ag_sco_event(p_scb, BTA_AG_SCO_CI_DATA_E);
+    }
 #endif
 }
 

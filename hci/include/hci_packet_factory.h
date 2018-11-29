@@ -20,6 +20,7 @@
 
 #include "bt_types.h"
 #include "event_mask.h"
+#include "bt_target.h"
 
 typedef struct {
   BT_HDR* (*make_reset)(void);
@@ -47,6 +48,10 @@ typedef struct {
   BT_HDR* (*make_read_local_supported_codecs)(void);
   BT_HDR* (*make_ble_read_offload_features_support)(void);
   BT_HDR* (*make_read_scrambling_supported_freqs)(void);
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  BT_HDR* (*make_write_sync_flow_control_enable)(uint8_t enable);
+  BT_HDR* (*make_read_sync_flow_control_enable)(void);
+#endif
 } hci_packet_factory_t;
 
 const hci_packet_factory_t* hci_packet_factory_get_interface();

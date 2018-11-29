@@ -26,12 +26,55 @@
  *
  ******************************************************************************/
 #include <string.h>
+#include <fcntl.h>
+#include <linux/ioctl.h>
+#include <linux/types.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <netinet/in.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
 
 #include "bta_api.h"
 #include "bta_sys.h"
 
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
+#include "bt_types.h"
+#include "bt_trace.h"
+#include "bt_utils.h"
+#include "bta_ag_api.h"
+#include "device/include/esco_parameters.h"
+#include "osi/include/osi.h"
+#include <btm_int.h>
+#include "bta_dm_co.h"
+#include "osi/include/alarm.h"
+#include "osi/include/thread.h"
+#include <linux/ioctl.h>
+#include <linux/types.h>
+#include "bta_ag_int.h"
+#include "hcidefs.h"
+#include "bta_hf_client_int.h"
 
+uint8_t g_sco_flow_contorl_enable_flag = 0;
+pcm_file_t pcm_file_g;
+uint16_t cur_timer_run_cnt = 0;
+uint16_t pcm_test_start_count = 0;
+uint16_t pcm_test_loop_count = 0;
+uint16_t sco_controller_xmit_window;
+uint16_t sco_tx_pending_cnt;
+int32_t sco_socket_fd_g = INVALID_FD;
+extern uint16_t sco_data_size_classic;
+static uint16_t get_peer_codec_type(const RawAddress& bd_addr);
+extern bt_status_t send_voice_data(RawAddress* bd_addr, uint8_t *p_buf, uint8_t len);
+
+/*****************************************************************************
+ *
+ *****************************************************************************/
 #ifndef BTA_DM_SCO_DEBUG
 #define BTA_DM_SCO_DEBUG false
 #endif
@@ -650,10 +693,10 @@ int32_t BTA_DmPcmResample(void* p_src, uint32_t in_bytes, void* p_dst) {
 #endif
   if (bta_dm_pcm_cb.can_be_filtered) {
     out_sample = (*bta_dm_pcm_cb.filter)(
-        p_src, p_dst, (in_bytes / bta_dm_pcm_cb.divisor), bta_dm_pcm_cb.src_sps,
+        (uint8_t*)p_src, p_dst, (in_bytes / bta_dm_pcm_cb.divisor), bta_dm_pcm_cb.src_sps,
         (int32_t*)&bta_dm_pcm_cb.cur_pos, bta_dm_pcm_cb.overlap_area);
   } else {
-    out_sample = (*bta_dm_pcm_cb.nofilter)(p_src, p_dst,
+    out_sample = (*bta_dm_pcm_cb.nofilter)((uint8_t*)p_src, p_dst,
                                            (in_bytes / bta_dm_pcm_cb.divisor),
                                            bta_dm_pcm_cb.src_sps);
   }
@@ -664,4 +707,582 @@ int32_t BTA_DmPcmResample(void* p_src, uint32_t in_bytes, void* p_dst) {
 
   return (out_sample * bta_dm_pcm_cb.sample_size);
 }
+
+
+/****************************************************
+  *  Function
+  ****************************************************/
+static char* get_sco_tx_file_path(char* tx_file_path) {
+  osi_property_get(BT_SCO_TX_FILE_PATH_PROPERTY,
+       tx_file_path, DEFAULT_SCO_TX_FILE_PATH);
+
+  return tx_file_path;
+}
+
+static char* get_sco_rx_file_path_prefix(char* rx_file_path_prefix) {
+  osi_property_get(BT_SCO_RX_FILE_PATH_PREFIX_PROPERTY,
+       rx_file_path_prefix, DEFAULT_SCO_RX_FILE_PATH_PREFIX);
+
+  return rx_file_path_prefix;
+}
+
+static char* get_sco_test_loop(char* test_loop) {
+  osi_property_get(BT_SCO_TEST_LOOP_PROPERTY,
+       test_loop, DEFAULT_SCO_TEST_LOOP);
+
+  return test_loop;
+}
+
+static uint16_t get_peer_codec_type(const RawAddress& bd_addr)
+{
+    if(property_get_bool("persist.service.bt.hfp.client", true)){
+        tBTA_HF_CLIENT_CB* test_client_cb = NULL;
+        test_client_cb = bta_hf_client_find_cb_by_bda(bd_addr);
+
+        APPL_TRACE_DEBUG("%s, setup codec %d",
+                __FUNCTION__, test_client_cb->negotiated_codec);
+
+        return test_client_cb->negotiated_codec;
+    } else if(property_get_bool("persist.service.bt.hfp.client", false)){
+        tBTA_AG_SCO_CB* p_sco =  &bta_ag_cb.sco;
+        tBTA_AG_SCB* p_scb = p_sco->p_curr_scb;
+        return p_scb->sco_codec;
+    } else
+        return 0;
+}
+
+static uint32_t get_sco_pkt_size_by_codec(const RawAddress& bd_addr)
+{
+
+    int codec = 0;
+
+    if(property_get_bool("persist.service.bt.hfp.client", true)){
+        tBTA_HF_CLIENT_CB* test_hf_cb =  bta_hf_client_find_cb_by_bda(bd_addr);
+        codec = test_hf_cb->negotiated_codec;
+        BTM_TRACE_DEBUG("%s, intf_type:%d setup codec %d",
+                __FUNCTION__, pcm_file_g.intf_type, test_hf_cb->negotiated_codec);
+    } else if(property_get_bool("persist.service.bt.hfp.client", false)){
+        tBTA_AG_SCO_CB* p_sco =  &bta_ag_cb.sco;
+        tBTA_AG_SCB* test_ag_cb = p_sco->p_curr_scb;
+        codec = test_ag_cb->sco_codec;
+        BTM_TRACE_DEBUG("%s, intf_type:%d setup codec %d",
+                __FUNCTION__, pcm_file_g.intf_type, test_ag_cb->sco_codec);
+    }
+
+    switch (pcm_file_g.intf_type)
+    {
+        case BT_UART_INTERFACE:
+            if (codec == BTA_AG_CODEC_CVSD)
+            {
+                return TX_BYTES_PER_PKT_CVSD;
+            }
+            else if (codec == BTA_AG_CODEC_MSBC)
+            {
+                return TX_BYTES_PER_PKT_MSBC;
+            }
+            else
+            {
+                /* default codec */
+                return TX_BYTES_PER_PKT_CVSD;
+            }
+            break;
+
+        case BT_USB_INTERFACE:
+            BTM_TRACE_DEBUG("%s, USB interface",
+                    __FUNCTION__);
+
+            if (codec == BTA_AG_CODEC_CVSD)
+            {
+                return TX_BYTES_PER_PKT_CVSD_USB;
+            }
+            else if (codec == BTA_AG_CODEC_MSBC)
+            {
+                return TX_BYTES_PER_PKT_MSBC_USB;
+            }
+            else
+            {
+                /* default codec */
+                return TX_BYTES_PER_PKT_CVSD_USB;
+            }
+            break;
+
+        default:
+            APPL_TRACE_WARNING("%s: pcm_file_g.intf_type unknown %d",
+                    __FUNCTION__, pcm_file_g.intf_type);
+            return TX_BYTES_PER_PKT_CVSD;
+
+            break;
+    }
+}
+
+
+static void sco_test_timer_handle(UNUSED_ATTR void* context)
+{
+  int32_t read_count = 0;
+  uint8_t read_buffer[READ_BUFFER_SIZE_MAX];
+  uint32_t loop = 0;
+  uint32_t loop_offset = 0;
+  uint32_t pkt_num_per_trans = 0;
+  uint32_t pkt_size = 0;
+  int32_t read_bytes_per_trans = 0;
+  int32_t tx_file_fd = pcm_file_g.tx_file_fd;
+  ScoTestStatus sco_test_status = pcm_file_g.sco_test_status;
+
+  /* validation check */
+  if ( (INVALID_FD == tx_file_fd) ||(TEST_START != sco_test_status) )
+  {
+    APPL_TRACE_DEBUG("%s, error: tx_file_fd: %d, sco_test_status: %d",
+                       __func__, tx_file_fd, sco_test_status);
+
+    goto end_send_pkt;
+  }
+
+  /* uart flow control, just send out pkt to the queue,
+  <btm_sco_check_send_pkts> will dequeue the num controlled by
+  make sure pending pkt less then the max value*/
+  if(sco_tx_pending_cnt >= SCO_TRANSMIT_ON_HOLD_MAX)
+  {
+        APPL_TRACE_DEBUG("%s sco_tx_pending_cnt:%d(max=%d), please wait...",
+                       __func__, sco_tx_pending_cnt, SCO_TRANSMIT_ON_HOLD_MAX);
+        return;
+  }
+
+  SCO_TRACE_DEBUG_RATE(cur_timer_run_cnt, 1/*PCM_LOG_RATE_LIMIT*/,
+                                             "%s: %s, count = %d",
+                                             SCO_TEST_TAG, __FUNCTION__, cur_timer_run_cnt);
+  cur_timer_run_cnt ++;
+
+  memset(read_buffer, 0, READ_BUFFER_SIZE_MAX);
+  pkt_num_per_trans = pcm_file_g.pkt_num_per_trans;
+  pkt_size = pcm_file_g.pkt_size;
+  read_bytes_per_trans = pcm_file_g.pkt_num_per_trans * pkt_size;
+
+  read_count = read(pcm_file_g.tx_file_fd, read_buffer, read_bytes_per_trans);
+
+  if( (0 == read_count) || (-1 == read_count) )
+  {
+    APPL_TRACE_ERROR("%s: read_count = %d error, should be %d",
+               __func__, read_count, read_bytes_per_trans);
+
+    goto end_send_pkt;
+  }
+  else if(read_bytes_per_trans != read_count)
+  {
+    if(pcm_test_loop_count < pcm_file_g.sco_test_loop)
+    {
+      APPL_TRACE_DEBUG("%s: pcm_test_loop_count:%d, read_count = %d less than %d, assum reach the end, read from offset 0",
+               __func__, pcm_test_loop_count, read_count, read_bytes_per_trans);
+
+      pcm_test_loop_count++;
+      lseek(pcm_file_g.tx_file_fd, 0, SEEK_SET);
+
+      memset(read_buffer, 0xff, READ_BUFFER_SIZE_MAX);
+    }
+    else
+    {
+      APPL_TRACE_ERROR("%s: Whole test end: pcm_test_loop_count:%d, pcm_file_g.sco_test_loop = %d",
+               __func__, pcm_test_loop_count, pcm_file_g.sco_test_loop, read_bytes_per_trans);
+
+      goto end_send_pkt;
+    }
+  }
+  else
+  {
+    /*normal state, do nothing*/
+  }
+
+  for(loop = 0; loop < pkt_num_per_trans; loop++)
+  {
+    sco_tx_pending_cnt++;
+
+    /*sco_controller_xmit_window is part of SCO Flow control, which is used for Uart interface.
+      it is redundancy for usb intf, add here to keep send pkt process go*/
+    sco_controller_xmit_window ++;
+    APPL_TRACE_DEBUG("%s: sending packet",__func__);
+    send_voice_data(&(pcm_file_g.peer_addr), read_buffer + loop_offset, pkt_size);
+    loop_offset += pkt_size;
+  }
+
+  return;
+
+end_send_pkt:
+  pcm_file_g.sco_test_status = TEST_STATUS_UNKNOWN;
+  return;
+}
+
+
+static ScoTestStatus bta_sco_test_control_init(void)
+{
+  ScoTestStatus status = TEST_STATUS_UNKNOWN;
+  bt_soc_type soc_type;
+  char rx_save_path_prefix[PROPERTY_VALUE_MAX+10];
+
+  APPL_TRACE_DEBUG("%s, soc_type: %d, intf_type: %d",
+               __func__,  pcm_file_g.soc_type, pcm_file_g.intf_type);
+
+  memset(&pcm_file_g, 0, sizeof(pcm_file_g));
+
+  sco_controller_xmit_window = sco_data_size_classic/*SCO_TOTAL_XMIT_WIN*/;
+  sco_tx_pending_cnt = 0;
+  pcm_test_start_count ++;
+  pcm_file_g.sco_ch_status = CH_STATUS_UNKNOWN;
+
+  pcm_file_g.soc_type = get_soc_type();
+  soc_type = pcm_file_g.soc_type;
+
+  if(BT_SOC_SMD == soc_type)
+  {
+    pcm_file_g.intf_type = BT_SMD_INTERFACE;
+  }
+  else if (BT_SOC_ROME_USB == soc_type)
+  {
+    pcm_file_g.intf_type = BT_USB_INTERFACE;
+    pcm_file_g.pkt_num_per_trans = PKT_NUM_PERI_TIMER_USB;
+  }
+  else
+  {
+    pcm_file_g.intf_type = BT_UART_INTERFACE;
+    pcm_file_g.pkt_num_per_trans = PKT_NUM_PERI_TIMER_UART;
+  }
+
+  APPL_TRACE_DEBUG("%s, soc_type: %d, intf_type: %d",
+               __func__,  pcm_file_g.soc_type, pcm_file_g.intf_type);
+
+  /* get tx pcm file path */
+  if(NULL == get_sco_tx_file_path(pcm_file_g.tx_file_path))
+  {
+    APPL_TRACE_ERROR("%s, set tx_file_path fail", __func__);
+
+    goto init_fail;;
+  }
+  APPL_TRACE_DEBUG("%s, set tx_file_path: %s", __func__, pcm_file_g.tx_file_path);
+
+  /* get tx file fd */
+  pcm_file_g.tx_file_fd = open(pcm_file_g.tx_file_path, O_CREAT | O_RDWR, 0666);
+  if (INVALID_FD == pcm_file_g.tx_file_fd)
+  {
+        APPL_TRACE_ERROR("%s, open tx_file_fd fail: %s",
+                       __func__, strerror(errno));
+
+        goto init_fail;;
+  }
+
+  /* get rx pcm file path */
+  if(NULL == get_sco_rx_file_path_prefix(rx_save_path_prefix))
+  {
+        APPL_TRACE_ERROR("%s, set rx_save_path_prefix fail", __func__);
+
+        goto init_fail;
+  }
+
+  sprintf(pcm_file_g.rx_save_path, "%s_%d.pcm",
+               rx_save_path_prefix, pcm_test_start_count);
+  APPL_TRACE_DEBUG("%s, set rx_save_path: %s",
+               __func__, pcm_file_g.rx_save_path);
+
+  /* get tx file fd */
+  pcm_file_g.rx_save_fd = open(pcm_file_g.rx_save_path, O_CREAT | O_RDWR, 0666);
+  if (INVALID_FD == pcm_file_g.rx_save_fd) {
+        goto init_fail;
+  }
+
+  /* create hci socket, to communicate with kernel */
+  if( (INVALID_FD == sco_socket_fd_g) &&
+               (BT_USB_INTERFACE == pcm_file_g.intf_type))
+  {
+        sco_socket_fd_g = socket(AF_BLUETOOTH, SOCK_RAW, BTPROTO_HCI);
+        if (sco_socket_fd_g < 0)
+        {
+            APPL_TRACE_ERROR("%s: BTPROTO_HCI socket create error %s",
+                           __FUNCTION__, strerror(errno));
+
+            goto init_fail;
+        }
+  }
+
+  /* get loop num */
+  if(NULL == get_sco_test_loop(pcm_file_g.sco_test_loop_char))
+  {
+    APPL_TRACE_DEBUG("%s, 'persist.bluetooth.sco.test.loop' not set, force to 1", __func__);
+    pcm_test_loop_count = 0;
+    pcm_file_g.sco_test_loop = 1;
+  }
+  else
+  {
+    pcm_test_loop_count = 0;
+    pcm_file_g.sco_test_loop = atoi(pcm_file_g.sco_test_loop_char);
+    if(pcm_file_g.sco_test_loop > SCO_TEST_LOOP_MAX)
+    {
+      APPL_TRACE_DEBUG("%s, value char(%s), %d exceed: force test loop to Max %d ",
+        __func__, pcm_file_g.sco_test_loop_char, pcm_file_g.sco_test_loop, SCO_TEST_LOOP_MAX);
+      pcm_file_g.sco_test_loop = SCO_TEST_LOOP_MAX;
+    }
+    APPL_TRACE_DEBUG("%s, get_sco_test_loop char(%s), %d",
+        __func__, pcm_file_g.sco_test_loop_char, pcm_file_g.sco_test_loop);
+  }
+
+  goto init_done;
+
+init_fail:
+  if(pcm_test_start_count > 0)
+  {
+    pcm_test_start_count --;
+  }
+  status =  TEST_CLOSE;
+  APPL_TRACE_DEBUG("%s, init_fail: start_count:%d ", __func__, pcm_test_start_count);
+
+  return status;
+
+init_done:
+  status = TEST_DONE_CONTROL_INIT;
+  APPL_TRACE_DEBUG("%s, init_done: soc_type:%d, intf_type:%d, start_count:%d ",
+               __func__, pcm_file_g.soc_type, pcm_file_g.intf_type, pcm_test_start_count);
+
+  return status;
+}
+
+
+/**
+  *update_usb_sco_data_channel:
+  *
+  *for usb interface, do isoc trans init in USB driver
+  *mainly change altsetting form 0 to 2(CVSD)/4(MSBC), which will start the tx/rx poll in usb driver.
+  */
+static ScoTestStatus bta_sco_update_data_channel(bool enable)
+{
+    int sco_fd = sco_socket_fd_g;
+    int ret = -1;
+    ScoTestStatus status = TEST_STATUS_UNKNOWN;
+    BluetoothIntfType intf_type = pcm_file_g.intf_type;
+    bt_soc_type soc_type = pcm_file_g.soc_type;
+    ScoDataChStatus  cur_setting = CH_STATUS_UNKNOWN;
+    int alt_setting = 0;
+
+    /*currently, sco test only support USB/UART interface*/
+    if(BT_UART_INTERFACE == intf_type)
+    {
+        goto update_done;
+    }
+    else if (BT_USB_INTERFACE != intf_type)
+    {
+        APPL_TRACE_DEBUG("%s, intf_type: %d error (soc_type: %d)",
+               __func__, intf_type, soc_type);
+
+        goto update_fail;
+    }
+
+    cur_setting = enable?CH_ENABLE:CH_DISABLE;
+    if(cur_setting == pcm_file_g.sco_ch_status)
+    {
+        ret = 0;
+        APPL_TRACE_DEBUG("%s: cur_setting(%d) same as previous status(%d), skip update",
+              __FUNCTION__, cur_setting, pcm_file_g.sco_ch_status);
+
+        goto update_done;
+    }
+
+    if(enable)
+    {
+      if(pcm_file_g.codec_type ==  BTA_AG_CODEC_MSBC)
+      {
+        alt_setting = 4;
+      }
+      else /*pcm_file_g.codec_type ==  BTA_AG_CODEC_CVSD or others*/
+      {
+        alt_setting = 2;
+      }
+
+      APPL_TRACE_DEBUG("%s: with alt: %d", __FUNCTION__, alt_setting);
+    }
+    else
+    {
+        alt_setting = 0;
+    }
+    ret = ioctl(sco_fd, HCI_UPDATE_VOICE_CHANNEL, &alt_setting);
+
+    if(0 == ret)
+    {
+        APPL_TRACE_DEBUG("%s: ioctl success", __FUNCTION__);
+
+        goto update_done;
+    }
+    else
+    {
+        APPL_TRACE_ERROR("%s: ioctl fail ret: %d", __FUNCTION__, ret);
+
+        goto update_fail;
+    }
+
+update_fail:
+    status = TEST_STATUS_UNKNOWN;
+    pcm_file_g.sco_ch_status = CH_STATUS_UNKNOWN;
+    APPL_TRACE_ERROR("%s: intf_type %d update_fail(enable = %d), status(test/ch): %d/%d",
+               __FUNCTION__, intf_type, enable, status, pcm_file_g.sco_ch_status);
+
+    return status;
+
+update_done:
+    status = TEST_DONE_INTF_UPDATE;
+    pcm_file_g.sco_ch_status = enable?CH_ENABLE:CH_DISABLE;
+    APPL_TRACE_DEBUG("%s: intf_type %d update_done(enable = %d), status(test/ch): %d/%d",
+               __FUNCTION__, intf_type, enable, status, pcm_file_g.sco_ch_status);
+
+    return status;
+}
+
+
+int32_t bta_sco_test_intf_status_update(const RawAddress& peer_addr)
+{
+    ScoTestStatus pre_status = TEST_STATUS_UNKNOWN;
+
+    APPL_TRACE_DEBUG("%s Entered",__func__);
+    if(TEST_CLOSE != pcm_file_g.sco_test_status)
+    {
+        pre_status = pcm_file_g.sco_test_status;
+        pcm_file_g.sco_test_status = TEST_STATUS_UNKNOWN;
+
+        goto update_fail;
+    }
+
+    APPL_TRACE_DEBUG("%s g_sco_test_status",__func__);
+
+    /*in control init*/
+    pre_status = TEST_IN_CONTROL_INIT;
+    pcm_file_g.sco_test_status = bta_sco_test_control_init();
+    if(TEST_DONE_CONTROL_INIT != pcm_file_g.sco_test_status)
+    {
+        goto update_fail;
+    }
+
+    /*update peer_address and codec type*/
+    pcm_file_g.peer_addr = peer_addr;
+    APPL_TRACE_DEBUG("%s, peer_addr[%s]",
+        __FUNCTION__, pcm_file_g.peer_addr.ToString().c_str());
+
+    pcm_file_g.codec_type = get_peer_codec_type(peer_addr);
+    APPL_TRACE_DEBUG("%s, peer_addr[%s] codec %d",
+        __FUNCTION__, pcm_file_g.peer_addr.ToString().c_str(), pcm_file_g.codec_type);
+
+    /*in intf update*/
+    pre_status = TEST_IN_INTF_UPDATE;
+    pcm_file_g.sco_test_status  = bta_sco_update_data_channel(TRUE);
+    if(TEST_DONE_INTF_UPDATE != pcm_file_g.sco_test_status)
+    {
+        goto update_fail;
+    }
+
+    goto update_done;
+
+update_fail:
+    APPL_TRACE_ERROR("%s, update_fail: sco_test_status(before:%d, after%d) error",
+               __func__, pre_status, pcm_file_g.sco_test_status);
+    return -1;
+
+update_done:
+    APPL_TRACE_DEBUG("%s, update_done: sco_test_status(%d)", __func__, pcm_file_g.sco_test_status);
+    return 0;
+}
+
+void bta_sco_test_save_voice_2_file(uint8_t* p_data, uint8_t len)
+{
+    ScoTestStatus status = pcm_file_g.sco_test_status;
+    /*save when TEST_DONE_INTF_UPDATE will record more data,
+       if want to save less, can change status check to TEST_START*/
+    if( (TEST_DONE_INTF_UPDATE != status)
+               && (TEST_START != status) )
+    {
+        APPL_TRACE_ERROR("%s: status not correct",__FUNCTION__);
+        return;
+    }
+
+    if(INVALID_FD == pcm_file_g.rx_save_fd)
+    {
+        APPL_TRACE_ERROR("%s: rx_save_fd error(%d)",
+               __FUNCTION__, pcm_file_g.rx_save_fd);
+        return;
+    }
+    write(pcm_file_g.rx_save_fd, p_data, len);
+
+    return;
+}
+
+/**start test, a timer will send out raw data periodically***/
+void bta_sco_test_start(const RawAddress& peer_addr)
+{
+    int32_t pkt_num_per_trans = 0;
+    uint32_t pkt_size = 0;
+
+    if(TEST_DONE_INTF_UPDATE != pcm_file_g.sco_test_status)
+    {
+        APPL_TRACE_ERROR("%s: end test, sco_intf_status: %d error",
+                       __FUNCTION__, pcm_file_g.sco_test_status);
+        pcm_file_g.sco_test_status = TEST_CLOSE;
+
+        return;
+    }
+
+    /*get peer address*/
+    pcm_file_g.peer_addr = peer_addr;
+
+    /*rest the pkt_size according to the codec type.*/
+    pcm_file_g.pkt_size = get_sco_pkt_size_by_codec(peer_addr);
+
+   APPL_TRACE_DEBUG("%s, peer_addr[%s]",
+       __FUNCTION__, pcm_file_g.peer_addr.ToString().c_str());
+
+    pkt_num_per_trans = pcm_file_g.pkt_num_per_trans;
+
+    pkt_size = pcm_file_g.pkt_size;
+    APPL_TRACE_DEBUG("%s, with - xmit_window = %d \n"
+               "    - timer: %d ms; pkt: %d Bytes; pkt_count: %d)",
+               __FUNCTION__, sco_controller_xmit_window,
+               SCO_TEST_TIMER_MS, pkt_size, pkt_num_per_trans);
+
+    /*start timer to send out raw data*/
+    pcm_file_g.pcm_timer = alarm_new_periodic("pcm_timer");
+    if(NULL == pcm_file_g.pcm_timer)
+    {
+      APPL_TRACE_ERROR("%s: error!!! unable to allocate pcm_timer alarm", __func__);
+      pcm_file_g.sco_test_status = TEST_CLOSE;
+      return;
+    }
+    alarm_set(pcm_file_g.pcm_timer, SCO_TEST_TIMER_MS, sco_test_timer_handle, NULL);
+
+    pcm_file_g.sco_test_status = TEST_START;
+
+    return;
+}
+
+void bta_sco_test_end(void)
+{
+    if(TEST_CLOSE == pcm_file_g.sco_test_status)
+    {
+        APPL_TRACE_DEBUG("%s: return, for the test is closed.",
+               __FUNCTION__);
+        return;
+    }
+
+    if(pcm_file_g.pcm_timer != NULL)
+    {
+        alarm_free(pcm_file_g.pcm_timer);
+        pcm_file_g.pcm_timer = NULL;
+    }
+
+    if(TEST_DONE_INTF_UPDATE != bta_sco_update_data_channel(FALSE))
+    {
+        APPL_TRACE_ERROR("%s: fail %d, redo disable usb interface",
+               __FUNCTION__, pcm_file_g.sco_test_status);
+        if(TEST_DONE_INTF_UPDATE != bta_sco_update_data_channel(FALSE))
+        {
+            APPL_TRACE_ERROR("%s: disable usb interface fail: %d",
+                   __FUNCTION__, pcm_file_g.sco_test_status);
+        }
+    }
+
+    pcm_file_g.sco_test_status = TEST_CLOSE;
+
+    APPL_TRACE_DEBUG("%s: sco_test_status: %d",
+               __FUNCTION__, pcm_file_g.sco_test_status);
+}
+
 #endif

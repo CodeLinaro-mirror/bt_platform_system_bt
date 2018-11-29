@@ -119,6 +119,11 @@ typedef uint8_t tBTA_HF_CLIENT_AT_RESULT_TYPE;
                                      */
 #define BTA_HF_CLIENT_BINP_EVT 20 /* binp number event */
 #define BTA_HF_CLIENT_RING_INDICATION 21 /* HF Client ring indication */
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+#define BTA_HF_CLIENT_SCO_DATA_RX_EVT         22 /* HF Client get sco data */
+#endif
+
 #define BTA_HF_CLIENT_DISABLE_EVT 30     /* HF Client disabled */
 
 typedef uint8_t tBTA_HF_CLIENT_EVT;
@@ -234,6 +239,16 @@ typedef struct {
   uint16_t value;
 } tBTA_HF_CLIENT_VAL;
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+/* data type for BTA_HF_CLIENT_SEND_VOICE_DATA_EVT */
+typedef struct
+{
+    BT_HDR hdr;
+    uint8_t sco_hdr[HCI_SCO_PREAMBLE_SIZE];
+    uint8_t voice_data[BTM_SCO_DATA_SIZE_MAX];
+} tBTA_HF_CLIENT_VOICE_DATA;
+#endif
+
 /* union of data associated with AG callback */
 typedef union {
   // Common BD ADDR field for all tyepdefs
@@ -248,6 +263,9 @@ typedef union {
   tBTA_HF_CLIENT_AT_RESULT result;
   tBTA_HF_CLIENT_CLCC clcc;
   tBTA_HF_CLIENT_CNUM cnum;
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+  tBTA_HF_CLIENT_VOICE_DATA  sco_data;
+#endif
 } tBTA_HF_CLIENT;
 
 typedef uint32_t tBTA_HF_CLIENT_FEAT;
@@ -369,5 +387,17 @@ void BTA_HfClientSendAT(uint16_t handle, tBTA_HF_CLIENT_AT_CMD_TYPE at,
  *
  ******************************************************************************/
 void BTA_HfClientDumpStatistics(int fd);
+
+/*******************************************************************************
+**
+** Function         BTA_HfClientSendVoiceData
+**
+** Description      send voice data to HCI
+**
+**
+** Returns          void
+**
+*******************************************************************************/
+void BTA_HfClientSendVoiceData(uint16_t handle, uint8_t *p_data, uint8_t len);
 
 #endif /* BTA_HF_CLIENT_API_H */

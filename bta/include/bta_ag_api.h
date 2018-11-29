@@ -361,6 +361,15 @@ typedef struct {
   uint16_t lidx; /* long index, ex, HF indicator */
 } tBTA_AG_VAL;
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+/* data type for BTA_HF_CLIENT_SEND_VOICE_DATA_EVT */
+typedef struct
+{
+    BT_HDR hdr;
+    uint8_t sco_hdr[HCI_SCO_PREAMBLE_SIZE];
+    uint8_t voice_data[BTM_SCO_DATA_SIZE_MAX];
+} tBTA_AG_VOICE_DATA;
+#endif
 /* union of data associated with AG callback */
 typedef union {
   tBTA_AG_HDR hdr;
@@ -585,4 +594,5 @@ void BTA_AgSetCodec(uint16_t handle, tBTA_AG_PEER_CODEC codec);
 
 void BTA_AgSetScoAllowed(bool value);
 
+void BTA_HfAgSendVoiceData(uint16_t handle, uint8_t *p_data, uint8_t len);
 #endif /* BTA_AG_API_H */

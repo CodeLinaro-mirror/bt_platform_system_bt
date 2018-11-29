@@ -326,6 +326,9 @@ const char* dump_hf_client_event(uint16_t event) {
     CASE_RETURN_STR(BTA_HF_CLIENT_BSIR_EVT)
     CASE_RETURN_STR(BTA_HF_CLIENT_BINP_EVT)
     CASE_RETURN_STR(BTA_HF_CLIENT_RING_INDICATION)
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    CASE_RETURN_STR(BTA_HF_CLIENT_SCO_DATA_RX_EVT)
+#endif
     default:
       return "UNKNOWN MSG ID";
   }

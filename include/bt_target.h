@@ -322,7 +322,7 @@
 
 /* Includes SCO if TRUE */
 #ifndef BTM_SCO_HCI_INCLUDED
-#define BTM_SCO_HCI_INCLUDED FALSE /* TRUE includes SCO over HCI code */
+#define BTM_SCO_HCI_INCLUDED TRUE /* TRUE includes SCO over HCI code */
 #endif
 
 /*  This is used to work around a controller bug that doesn't like Disconnect

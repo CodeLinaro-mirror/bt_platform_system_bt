@@ -80,6 +80,9 @@ enum {
   BTA_AG_CI_SCO_DATA,
   BTA_AG_CI_RX_DATA,
   BTA_AG_RCVD_SLC_READY,
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+  BTA_AG_SEND_VOICE_DATA,
+#endif
   BTA_AG_NUM_ACTIONS
 };
 
@@ -100,7 +103,7 @@ const tBTA_AG_ACTION bta_ag_action[] = {
     bta_ag_sco_close,      bta_ag_sco_shutdown,  bta_ag_post_sco_open,
     bta_ag_post_sco_close, bta_ag_svc_conn_open, bta_ag_result,
     bta_ag_setcodec,       bta_ag_send_ring,     bta_ag_ci_sco_data,
-    bta_ag_ci_rx_data,     bta_ag_rcvd_slc_ready};
+    bta_ag_ci_rx_data,     bta_ag_rcvd_slc_ready, bta_ag_send_voice_data};
 
 /* state table information */
 #define BTA_AG_ACTIONS 2    /* number of actions */
@@ -132,7 +135,11 @@ const uint8_t bta_ag_st_init[][BTA_AG_NUM_COLS] = {
     /* RING_TOUT_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_INIT_ST},
     /* SVC_TOUT_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_INIT_ST},
     /* CI_SCO_DATA_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_INIT_ST},
-    /* CI_SLC_READY_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_INIT_ST}};
+    /* CI_SLC_READY_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_INIT_ST},
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+     /* SEND_VOICE_DATA */ {BTA_AG_IGNORE,  BTA_AG_IGNORE,BTA_AG_INIT_ST},
+#endif
+};
 
 /* state table for opening state */
 const uint8_t bta_ag_st_opening[][BTA_AG_NUM_COLS] = {
@@ -162,7 +169,11 @@ const uint8_t bta_ag_st_opening[][BTA_AG_NUM_COLS] = {
     /* RING_TOUT_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_OPENING_ST},
     /* SVC_TOUT_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_OPENING_ST},
     /* CI_SCO_DATA_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_OPENING_ST},
-    /* CI_SLC_READY_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_OPENING_ST}};
+    /* CI_SLC_READY_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_OPENING_ST},
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+     /* SEND_VOICE_DATA */ {BTA_AG_IGNORE, BTA_AG_IGNORE,BTA_AG_OPENING_ST},
+#endif
+};
 
 /* state table for open state */
 const uint8_t bta_ag_st_open[][BTA_AG_NUM_COLS] = {
@@ -193,7 +204,14 @@ const uint8_t bta_ag_st_open[][BTA_AG_NUM_COLS] = {
     /* SVC_TOUT_EVT */ {BTA_AG_START_CLOSE, BTA_AG_IGNORE, BTA_AG_CLOSING_ST},
     /* CI_SCO_DATA_EVT */ {BTA_AG_CI_SCO_DATA, BTA_AG_IGNORE, BTA_AG_OPEN_ST},
     /* CI_SLC_READY_EVT */
-    {BTA_AG_RCVD_SLC_READY, BTA_AG_IGNORE, BTA_AG_OPEN_ST}};
+    {BTA_AG_RCVD_SLC_READY, BTA_AG_IGNORE, BTA_AG_OPEN_ST},
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    /* SEND_VOICE_DATA */ {BTA_AG_SEND_VOICE_DATA, BTA_AG_IGNORE,
+                              BTA_AG_OPEN_ST}
+#endif
+
+
+};
 
 /* state table for closing state */
 const uint8_t bta_ag_st_closing[][BTA_AG_NUM_COLS] = {
@@ -222,7 +240,11 @@ const uint8_t bta_ag_st_closing[][BTA_AG_NUM_COLS] = {
     /* RING_TOUT_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_CLOSING_ST},
     /* SVC_TOUT_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_CLOSING_ST},
     /* CI_SCO_DATA_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_CLOSING_ST},
-    /* CI_SLC_READY_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_CLOSING_ST}};
+    /* CI_SLC_READY_EVT */ {BTA_AG_IGNORE, BTA_AG_IGNORE, BTA_AG_CLOSING_ST},
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    /* SEND_VOICE_DATA */ {BTA_AG_IGNORE, BTA_AG_IGNORE,BTA_AG_CLOSING_ST},
+#endif
+};
 
 /* type for state table */
 typedef const uint8_t (*tBTA_AG_ST_TBL)[BTA_AG_NUM_COLS];
@@ -778,6 +800,9 @@ void bta_ag_sm_execute(tBTA_AG_SCB* p_scb, uint16_t event,
  ******************************************************************************/
 bool bta_ag_hdl_event(BT_HDR* p_msg) {
   tBTA_AG_SCB* p_scb;
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+  bool    freebuf = TRUE;
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */
 
   APPL_TRACE_DEBUG("bta_ag_hdl_event: Event 0x%04x ", p_msg->event);
   switch (p_msg->event) {
@@ -801,6 +826,13 @@ bool bta_ag_hdl_event(BT_HDR* p_msg) {
       bta_ag_set_sco_allowed((tBTA_AG_DATA*)p_msg);
       break;
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    case BTA_AG_SEND_VOICE_DATA_EVT:
+        APPL_TRACE_DEBUG("%s SEND VOICE DATA EVT", __func__);
+        freebuf = bta_ag_hdl_sendvoice_event((tBTA_AG_DATA *) p_msg);
+        break;
+#endif
+
     /* all others reference scb by handle */
     default:
       p_scb = bta_ag_scb_by_idx(p_msg->layer_specific);
@@ -810,8 +842,65 @@ bool bta_ag_hdl_event(BT_HDR* p_msg) {
       }
       break;
   }
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  return freebuf;
+#else
   return true;
+#endif
 }
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+/*******************************************************************************
+**
+** Function         bta_hf_client_hdl_sendvoice_event
+**
+** Description      State machine event handling function for HF Client sending out SCO data
+**
+**
+** Returns          bool
+**
+*******************************************************************************/
+bool bta_ag_hdl_sendvoice_event(tBTA_AG_DATA *p_data)
+{
+    tBTA_AG_ST_TBL      state_table;
+    uint8_t            action;
+    uint16_t          event;
+    int                 i;
+    bool       freebuf = TRUE;
+
+    event = BTA_AG_SEND_VOICE_DATA_EVT & 0x00FF;
+
+    /* look up the state table for the current state */
+    APPL_TRACE_DEBUG("%s: AG state : %d event : %d", __FUNCTION__, bta_ag_cb.sco.p_curr_scb->state, event);
+
+
+    state_table = bta_ag_st_tbl[bta_ag_cb.sco.p_curr_scb->state];
+    /* set next state */
+    bta_ag_cb.sco.p_curr_scb->state = state_table[event][BTA_AG_NEXT_STATE];
+    APPL_TRACE_DEBUG("%s: AG next state : %d event : %d", __FUNCTION__, bta_ag_cb.sco.p_curr_scb->state, event);
+
+    if(p_data == nullptr)
+        APPL_TRACE_ERROR("%s: nullptr",__func__);
+
+    /* execute action functions */
+    for (i = 0; i < BTA_AG_ACTIONS; i++)
+    {
+        if ((action = state_table[event][i]) != BTA_AG_IGNORE)
+        {
+            APPL_TRACE_DEBUG("%s: AG action: %d", __FUNCTION__, action);
+            (*bta_ag_action[action])(bta_ag_cb.sco.p_curr_scb, p_data);
+            freebuf = FALSE;
+        }
+        else
+        {
+            break;
+        }
+    }
+
+   return freebuf;
+  }
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */
 
 #if (BTA_AG_DEBUG == TRUE)
 static char* bta_ag_evt_str(uint16_t event, tBTA_AG_RES result) {

@@ -25,14 +25,20 @@
 #include "features.h"
 #include "osi/include/allocator.h"
 #include "version.h"
+#include "bt_target.h"
 
 typedef struct {
   void (*parse_generic_command_complete)(BT_HDR* response);
-
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  void (*parse_read_buffer_size_response)(BT_HDR* response,
+                                          uint16_t* data_size_ptr,
+                                          uint16_t* acl_buffer_count_ptr,
+                                          uint16_t* sco_data_size_ptr);
+#else
   void (*parse_read_buffer_size_response)(BT_HDR* response,
                                           uint16_t* data_size_ptr,
                                           uint16_t* acl_buffer_count_ptr);
-
+#endif
   void (*parse_read_local_version_info_response)(BT_HDR* response,
                                                  bt_version_t* bt_version_ptr);
 
@@ -85,6 +91,10 @@ typedef struct {
       BT_HDR* response, uint8_t* number_of_scrambling_supported_freqs,
       uint8_t* scrambling_supported_freqs);
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  void (*parse_read_sync_flow_control_enable)(BT_HDR* response,
+                                            uint8_t* sco_flow_control_enable);
+#endif
 } hci_packet_parser_t;
 
 const hci_packet_parser_t* hci_packet_parser_get_interface();

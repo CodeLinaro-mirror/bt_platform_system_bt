@@ -66,6 +66,9 @@ enum {
   BTA_HF_CLIENT_DISC_ACP_RES,
   BTA_HF_CLIENT_SVC_CONN_OPEN,
   BTA_HF_CLIENT_SEND_AT_CMD,
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+  BTA_HF_CLIENT_SEND_VOICE_DATA,
+#endif
   BTA_HF_CLIENT_NUM_ACTIONS,
 };
 
@@ -97,6 +100,9 @@ const tBTA_HF_CLIENT_ACTION bta_hf_client_action[] = {
     /* BTA_HF_CLIENT_DISC_ACP_RES */ bta_hf_client_disc_acp_res,
     /* BTA_HF_CLIENT_SVC_CONN_OPEN */ bta_hf_client_svc_conn_open,
     /* BTA_HF_CLIENT_SEND_AT_CMD */ bta_hf_client_send_at_cmd,
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    /* BTA_HF_CLIENT_SEND_VOICE_DATA */ bta_hf_client_send_voice_data,
+#endif
 };
 
 /* state table information */
@@ -138,6 +144,10 @@ const uint8_t bta_hf_client_st_init[][BTA_HF_CLIENT_NUM_COLS] = {
                          BTA_HF_CLIENT_INIT_ST},
     /* SEND_AT_CMD_EVT */ {BTA_HF_CLIENT_IGNORE, BTA_HF_CLIENT_IGNORE,
                            BTA_HF_CLIENT_INIT_ST},
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+     /* SEND_VOICE_DATA */ {BTA_HF_CLIENT_IGNORE,  BTA_HF_CLIENT_IGNORE,
+                         BTA_HF_CLIENT_INIT_ST},
+#endif
 };
 
 /* state table for opening state */
@@ -174,6 +184,10 @@ const uint8_t bta_hf_client_st_opening[][BTA_HF_CLIENT_NUM_COLS] = {
                          BTA_HF_CLIENT_OPENING_ST},
     /* SEND_AT_CMD_EVT */ {BTA_HF_CLIENT_IGNORE, BTA_HF_CLIENT_IGNORE,
                            BTA_HF_CLIENT_OPENING_ST},
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+     /* SEND_VOICE_DATA */ {BTA_HF_CLIENT_IGNORE, BTA_HF_CLIENT_IGNORE,
+                             BTA_HF_CLIENT_OPENING_ST},
+#endif
 };
 
 /* state table for open state */
@@ -210,6 +224,10 @@ const uint8_t bta_hf_client_st_open[][BTA_HF_CLIENT_NUM_COLS] = {
                          BTA_HF_CLIENT_OPEN_ST},
     /* SEND_AT_CMD_EVT */ {BTA_HF_CLIENT_SEND_AT_CMD, BTA_HF_CLIENT_IGNORE,
                            BTA_HF_CLIENT_OPEN_ST},
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    /* SEND_VOICE_DATA */ {BTA_HF_CLIENT_SEND_VOICE_DATA, BTA_HF_CLIENT_IGNORE,
+                              BTA_HF_CLIENT_OPEN_ST},
+#endif
 };
 
 /* state table for closing state */
@@ -246,6 +264,10 @@ const uint8_t bta_hf_client_st_closing[][BTA_HF_CLIENT_NUM_COLS] = {
                          BTA_HF_CLIENT_CLOSING_ST},
     /* SEND_AT_CMD_EVT */ {BTA_HF_CLIENT_IGNORE, BTA_HF_CLIENT_IGNORE,
                            BTA_HF_CLIENT_CLOSING_ST},
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    /* SEND_VOICE_DATA */ {BTA_HF_CLIENT_IGNORE, BTA_HF_CLIENT_IGNORE,
+                              BTA_HF_CLIENT_CLOSING_ST},
+#endif
 };
 
 /* type for state table */
@@ -494,7 +516,7 @@ tBTA_HF_CLIENT_CB* bta_hf_client_find_cb_by_bda(const RawAddress& peer_addr) {
     if (client_cb->is_allocated && peer_addr == client_cb->peer_addr) {
       return client_cb;
     } else {
-      APPL_TRACE_WARNING("%s: bdaddr mismatch for handle %d alloc %d", __func__,
+      APPL_TRACE_ERROR("%s: bdaddr mismatch for handle %d alloc %d", __func__,
                          i, client_cb->is_allocated);
     }
   }
@@ -677,11 +699,112 @@ void bta_hf_client_api_disable() {
  *
  ******************************************************************************/
 bool bta_hf_client_hdl_event(BT_HDR* p_msg) {
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+  bool    freebuf = TRUE;
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */
+
   APPL_TRACE_DEBUG("%s: %s (0x%x)", __func__,
                    bta_hf_client_evt_str(p_msg->event), p_msg->event);
-  bta_hf_client_sm_execute(p_msg->event, (tBTA_HF_CLIENT_DATA*)p_msg);
-  return true;
+
+  switch (p_msg->event)
+  {
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    case BTA_HF_CLIENT_SEND_VOICE_DATA_EVT:
+      if( property_get_bool("persist.sco_hci.hf.enabled", true)) {
+          freebuf = bta_hf_client_hdl_sendvoice_event((tBTA_HF_CLIENT_DATA *) p_msg);
+      }
+      break;
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */
+
+    default:
+      bta_hf_client_sm_execute(p_msg->event, (tBTA_HF_CLIENT_DATA*)p_msg);
+      break;
+  }
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    return freebuf;
+#else
+    return TRUE;
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */
 }
+
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+/*******************************************************************************
+**
+** Function         bta_hf_client_hdl_sendvoice_event
+**
+** Description      State machine event handling function for HF Client sending out SCO data
+**
+**
+** Returns          bool
+**
+*******************************************************************************/
+bool bta_hf_client_hdl_sendvoice_event(tBTA_HF_CLIENT_DATA *p_data)
+{
+    tBTA_HF_CLIENT_ST_TBL      state_table;
+    uint8_t            action;
+    uint16_t          event;
+    int                 i;
+    bool       freebuf = TRUE;
+    tBTA_HF_CLIENT_CB* bta_hf_client_cb =
+    bta_hf_client_find_cb_by_handle(p_data->hdr.layer_specific);
+
+#if BTA_HF_CLIENT_DEBUG == TRUE
+    if( !property_get_bool("persist.sco_hci.hf.enabled", true)) {
+    uint16_t  in_event = BTA_HF_CLIENT_SEND_VOICE_DATA_EVT;
+    tBTA_HF_CLIENT_CB* bta_hf_client_cb =
+        bta_hf_client_find_cb_by_handle(p_data->hdr.layer_specific);
+
+    uint8_t in_state =  bta_hf_client_cb->state;
+
+    /* Ignore displaying of AT results when not connected (Ignored in state machine) */
+    if (bta_hf_client_cb->state == BTA_HF_CLIENT_OPEN_ST)
+    {
+        APPL_TRACE_EVENT("%s: HF Client evt : State %d (%s), Event 0x%04x (%s)",
+                 __FUNCTION__,
+                 bta_hf_client_cb->state,
+                 bta_hf_client_state_str(bta_hf_client_cb->state),
+                 in_event,
+                 bta_hf_client_evt_str(in_event));
+    }
+#endif
+
+    event = BTA_HF_CLIENT_SEND_VOICE_DATA_EVT & 0x00FF;
+
+    /* look up the state table for the current state */
+    APPL_TRACE_EVENT("%s: HF Client state : %d", __FUNCTION__, bta_hf_client_cb->state);
+    state_table = bta_hf_client_st_tbl[bta_hf_client_cb->state];
+
+    /* set next state */
+    bta_hf_client_cb->state = state_table[event][BTA_HF_CLIENT_NEXT_STATE];
+
+    /* execute action functions */
+    for (i = 0; i < BTA_HF_CLIENT_ACTIONS; i++)
+    {
+        if ((action = state_table[event][i]) != BTA_HF_CLIENT_IGNORE)
+        {
+            APPL_TRACE_EVENT("%s: HF Client action: %d", __FUNCTION__, action);
+            (*bta_hf_client_action[action])(p_data);
+            freebuf = FALSE;
+        } else {
+            break;
+        }
+    }
+
+#if BTA_HF_CLIENT_DEBUG == TRUE
+    if (bta_hf_client_cb->state != in_state)
+    {
+        APPL_TRACE_EVENT("BTA HF Client State Change: [%s] -> [%s] after Event [%s]",
+                 bta_hf_client_state_str(in_state),
+                 bta_hf_client_state_str(bta_hf_client_cb->state),
+                 bta_hf_client_evt_str(in_event));
+    }
+#endif
+
+    return freebuf;
+}
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */
 
 /*******************************************************************************
  *
@@ -901,6 +1024,9 @@ static const char* bta_hf_client_evt_str(uint16_t event) {
     CASE_RETURN_STR(BTA_HF_CLIENT_SCO_OPEN_EVT)
     CASE_RETURN_STR(BTA_HF_CLIENT_SCO_CLOSE_EVT)
     CASE_RETURN_STR(BTA_HF_CLIENT_SEND_AT_CMD_EVT)
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    CASE_RETURN_STR(BTA_HF_CLIENT_SEND_VOICE_DATA_EVT)
+#endif
     default:
       return "Unknown HF Client Event";
   }

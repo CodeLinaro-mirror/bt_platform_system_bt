@@ -179,9 +179,9 @@ void bta_dm_co_rmt_oob(const RawAddress& bd_addr) {
  * Returns          void
  *
  ******************************************************************************/
-static void btui_sco_codec_callback(uint16_t event, uint16_t sco_handle) {
-  bta_dm_sco_ci_data_ready(event, sco_handle);
-}
+//static void btui_sco_codec_callback(uint16_t event, uint16_t sco_handle) {
+//  bta_dm_sco_ci_data_ready(event, sco_handle);
+//}
 
 /*******************************************************************************
  *
@@ -194,18 +194,18 @@ static void btui_sco_codec_callback(uint16_t event, uint16_t sco_handle) {
  *
  ******************************************************************************/
 void bta_dm_sco_co_open(uint16_t handle, uint8_t pkt_size, uint16_t event) {
-  tBTUI_SCO_CODEC_CFG cfg;
+//  tBTUI_SCO_CODEC_CFG cfg;
 
-  if (btui_cb.sco_hci) {
-    BTIF_TRACE_DEBUG("bta_dm_sco_co_open handle:%d pkt_size:%d", handle,
-                     pkt_size);
-    cfg.p_cback = btui_sco_codec_callback;
-    cfg.pkt_size = pkt_size;
-    cfg.cb_event = event;
+//  if (btui_cb.sco_hci) {
+//    BTIF_TRACE_DEBUG("bta_dm_sco_co_open handle:%d pkt_size:%d", handle,
+//                     pkt_size);
+//    cfg.p_cback = btui_sco_codec_callback;
+//    cfg.pkt_size = pkt_size;
+//    cfg.cb_event = event;
     /* open and start the codec */
-    btui_sco_codec_open(&cfg);
-    btui_sco_codec_start(handle);
-  }
+//    btui_sco_codec_open(&cfg);
+//    btui_sco_codec_start(handle);
+//  }
 }
 
 /*******************************************************************************
@@ -219,13 +219,13 @@ void bta_dm_sco_co_open(uint16_t handle, uint8_t pkt_size, uint16_t event) {
  *
  ******************************************************************************/
 void bta_dm_sco_co_close(void) {
-  if (btui_cb.sco_hci) {
-    BTIF_TRACE_DEBUG("bta_dm_sco_co_close close codec");
+//  if (btui_cb.sco_hci) {
+    BTIF_TRACE_ERROR("bta_dm_sco_co_close close codec");
     /* close sco codec */
-    btui_sco_codec_close();
+//    btui_sco_codec_close();
 
-    btui_cb.sco_hci = false;
-  }
+//    btui_cb.sco_hci = false;
+//  }
 }
 
 /*******************************************************************************
@@ -239,9 +239,10 @@ void bta_dm_sco_co_close(void) {
  *
  ******************************************************************************/
 void bta_dm_sco_co_in_data(BT_HDR* p_buf) {
-  if (btui_cfg.sco_use_mic)
-    btui_sco_codec_inqdata(p_buf);
-  else
+//  if (btui_cfg.sco_use_mic)
+//    btui_sco_codec_inqdata(p_buf);
+//  else
+    BTIF_TRACE_ERROR("%s: Entered",__func__);
     osi_free(p_buf);
 }
 
@@ -254,7 +255,10 @@ void bta_dm_sco_co_in_data(BT_HDR* p_buf) {
  * Returns          void
  *
  ******************************************************************************/
-void bta_dm_sco_co_out_data(BT_HDR** p_buf) { btui_sco_codec_readbuf(p_buf); }
+void bta_dm_sco_co_out_data(BT_HDR** p_buf)
+{
+    BTIF_TRACE_ERROR("%s: Entered",__func__);
+}
 
 #endif /* (BTM_SCO_HCI_INCLUDED == TRUE) && (BTM_SCO_INCLUDED == TRUE)*/
 

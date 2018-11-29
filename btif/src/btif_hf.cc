@@ -170,7 +170,7 @@ int bvra_other_index_state  = 0;
 /*******************************************************************************
  *  Functions
  ******************************************************************************/
-
+extern bt_status_t send_hf_voice_data(const RawAddress* bd_addr, uint8_t *p_buf, uint8_t len);
 /*******************************************************************************
  *
  * Function         is_connected
@@ -1943,3 +1943,27 @@ const bthf_interface_t* btif_hf_get_interface() {
   BTIF_TRACE_EVENT("%s", __func__);
   return &bthfInterface;
 }
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+bt_status_t send_voice_data(RawAddress* bd_addr, uint8_t *p_buf, uint8_t len)
+{
+  if(property_get_bool("persist.service.bt.hfp.client", false)){
+      BTIF_TRACE_ERROR("%s: ag enabled: sending",__FUNCTION__);
+      btif_hf_cb_t* cb = nullptr;
+      int index = btif_hf_idx_by_bdaddr(bd_addr);
+      cb = &btif_hf_cb[index];
+
+      if (cb == NULL ) {
+          BTIF_TRACE_ERROR("%s: ag enabled: sending Failed cb is null",__FUNCTION__);
+          return BT_STATUS_FAIL;
+      }
+
+      BTA_HfAgSendVoiceData(cb->handle, p_buf, len);
+  }else if(property_get_bool("persist.service.bt.hfp.client", true)){
+      BTIF_TRACE_ERROR("%s: hf enabled: sending",__FUNCTION__);
+      send_hf_voice_data( bd_addr, p_buf, len);
+  }
+
+  return BT_STATUS_SUCCESS;
+}
+#endif

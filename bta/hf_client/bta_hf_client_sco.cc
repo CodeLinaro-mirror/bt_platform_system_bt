@@ -1,4 +1,4 @@
-/******************************************************************************
+    /******************************************************************************
  *
  *  Copyright (c) 2014 The Android Open Source Project
  *  Copyright (C) 2004-2012 Broadcom Corporation
@@ -21,9 +21,11 @@
 #include "bt_trace.h"
 #include "bt_utils.h"
 #include "bta_ag_api.h"
+#include "bta_ag_int.h"
 #include "bta_hf_client_int.h"
 #include "device/include/esco_parameters.h"
 #include "osi/include/osi.h"
+
 
 #define BTA_HF_CLIENT_NO_EDR_ESCO                                \
   (ESCO_PKT_TYPES_MASK_NO_2_EV3 | ESCO_PKT_TYPES_MASK_NO_3_EV3 | \
@@ -122,7 +124,14 @@ static void bta_hf_client_sco_conn_rsp(tBTA_HF_CLIENT_CB* client_cb,
       if (client_cb->negotiated_codec == BTA_AG_CODEC_CVSD)
         resp = esco_parameters_for_codec(ESCO_CODEC_CVSD);
       if (client_cb->negotiated_codec == BTA_AG_CODEC_MSBC) {
-        resp = esco_parameters_for_codec(ESCO_CODEC_MSBC_T1);
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+      /*set ESCO_CODEC_MSBC_T2 instead of ESCO_CODEC_MSBC_T1,
+        for T2 sound quality is better*/
+
+          resp = esco_parameters_for_codec(ESCO_CODEC_MSBC_T2);
+#else
+          resp = esco_parameters_for_codec(ESCO_CODEC_MSBC_T1);
+#endif
       } else {
         // default codec
         resp = esco_parameters_for_codec(ESCO_CODEC_CVSD);
@@ -182,12 +191,28 @@ static void bta_hf_client_esco_connreq_cback(tBTM_ESCO_EVT event,
 static void bta_hf_client_sco_conn_cback(uint16_t sco_idx) {
   APPL_TRACE_DEBUG("%s: %d", __func__, sco_idx);
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+  extern tBTM_CB btm_cb;
+#endif
+
   tBTA_HF_CLIENT_CB* client_cb = bta_hf_client_find_cb_by_sco_handle(sco_idx);
   if (client_cb == NULL) {
     APPL_TRACE_ERROR("%s: wrong SCO handle to control block %d", __func__,
                      sco_idx);
     return;
   }
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+  /*rem_bd = BTM_ReadScoBdAddr(sco_idx);
+  if (rem_bd && bdcmp(bta_hf_client_cb.scb.peer_addr, rem_bd) == 0 &&
+          bta_hf_client_cb.scb.svc_conn && bta_hf_client_cb.scb.sco_idx == sco_idx)
+  {
+  */
+  BTM_SetScoRxCback(TRUE);
+  bta_sco_test_intf_status_update(client_cb->peer_addr);
+  /*}*/
+
+#endif
 
   BT_HDR* p_buf = (BT_HDR*)osi_malloc(sizeof(BT_HDR));
   p_buf->event = BTA_HF_CLIENT_SCO_OPEN_EVT;
@@ -218,6 +243,11 @@ static void bta_hf_client_sco_disc_cback(uint16_t sco_idx) {
   p_buf->event = BTA_HF_CLIENT_SCO_CLOSE_EVT;
   p_buf->layer_specific = client_cb->handle;
   bta_sys_sendmsg(p_buf);
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  /*SCO_TEST: end test when the sco connection is disconnected*/
+  bta_sco_test_end();
+#endif
 }
 
 /*******************************************************************************
@@ -233,6 +263,9 @@ static void bta_hf_client_sco_disc_cback(uint16_t sco_idx) {
 static void bta_hf_client_sco_create(tBTA_HF_CLIENT_CB* client_cb,
                                      bool is_orig) {
   tBTM_STATUS status;
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  enh_esco_params_t params;
+#endif
 
   APPL_TRACE_DEBUG("%s: %d", __func__, is_orig);
 
@@ -243,7 +276,26 @@ static void bta_hf_client_sco_create(tBTA_HF_CLIENT_CB* client_cb,
     return;
   }
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  /* Fix CR 2295803: Set up esco parameters according to the nogotiated codec,
+      because ESCO_CODEC_MSBC_T2 sound quality is better */
+  BTM_TRACE_DEBUG("%s, setup codec %d", __func__, client_cb->negotiated_codec);
+  if (client_cb->negotiated_codec == BTA_AG_CODEC_CVSD)
+  {
+    params = esco_parameters_for_codec(ESCO_CODEC_CVSD);
+  }
+  else if (client_cb->negotiated_codec == BTA_AG_CODEC_MSBC)
+  {
+    params = esco_parameters_for_codec(ESCO_CODEC_MSBC_T2);
+  }
+  else
+  {
+    /* default codec */
+    params = esco_parameters_for_codec(ESCO_CODEC_CVSD);
+  }
+#else
   enh_esco_params_t params = esco_parameters_for_codec(ESCO_CODEC_MSBC_T1);
+#endif
 
   /* if initiating set current scb and peer bd addr */
   if (is_orig) {
@@ -506,6 +558,20 @@ static void bta_hf_client_sco_event(tBTA_HF_CLIENT_CB* client_cb,
       break;
   }
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  /* SCO_TEST: start the SCO test if in BTA_HF_CLIENT_SCO_CONN_OPEN_E state. */
+  if(BTA_HF_CLIENT_SCO_CONN_OPEN_E == client_cb->sco_state)
+  {
+      APPL_TRACE_DEBUG("%s: after state: %d: start SCO test", __func__, client_cb->sco_state);
+       if(NULL == client_cb)
+       {
+           APPL_TRACE_DEBUG("%s: ERROR!! client_cb->peer_addr NULL !!", __func__);
+           return;
+       }
+      bta_sco_test_start(client_cb->peer_addr);
+  }
+#endif
+
   APPL_TRACE_DEBUG("%s: after state: %d", __func__, client_cb->sco_state);
 }
 
@@ -673,3 +739,41 @@ void bta_hf_client_sco_close(tBTA_HF_CLIENT_DATA* p_data) {
     bta_hf_client_sco_event(client_cb, BTA_HF_CLIENT_SCO_CLOSE_E);
   }
 }
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+/*******************************************************************************
+**
+** Function         bta_hf_client_sco_data_get
+**
+** Description     handle sco data from HCI
+**
+**
+** Returns          void
+**
+*******************************************************************************/
+void bta_hf_client_sco_data_get(uint16_t sco_inx, uint8_t *p_data, uint8_t len)
+{
+  tBTA_HF_CLIENT evt;
+  tBTA_HF_CLIENT_CB* client_cb = bta_hf_client_find_cb_by_sco_handle(sco_inx);
+  if (client_cb == NULL) {
+    APPL_TRACE_ERROR("%s: wrong handle, sco index %d", __func__, sco_inx);
+    return;
+  }
+
+  APPL_TRACE_DEBUG("%s:%d  0x%x, %u", __FUNCTION__,__LINE__, sco_inx, len);
+  if (sco_inx != BTM_INVALID_SCO_INDEX)
+  {
+    /*save sco rx data to local*/
+    bta_sco_test_save_voice_2_file(p_data, len);
+
+    memset(&evt, 0, sizeof(evt));
+    memcpy(evt.sco_data.voice_data,  p_data, len);
+    evt.sco_data.hdr.len = len;
+
+    bta_hf_client_cback_sco(client_cb, BTA_HF_CLIENT_SCO_DATA_RX_EVT);
+
+    APPL_TRACE_DEBUG("%s:%d  0x%x, %u", __FUNCTION__,__LINE__, sco_inx, len);
+  }
+}
+
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */

@@ -24,6 +24,7 @@
  ******************************************************************************/
 
 #include <string.h>
+#include <cutils/properties.h>
 #include "bt_utils.h"
 #include "bta_api.h"
 #include "bta_dm_api.h"
@@ -465,3 +466,44 @@ void bta_hf_client_svc_conn_open(tBTA_HF_CLIENT_DATA* p_data) {
     bta_hf_client_sco_listen(p_data);
   }
 }
+
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+/*******************************************************************************
+**
+** Function         bta_hf_client_send_voice_data
+**
+** Description      Send voice data to HCI.
+**
+**
+** Returns          void
+**
+*******************************************************************************/
+void bta_hf_client_send_voice_data(tBTA_HF_CLIENT_DATA*p_buf_in)
+{
+
+    if(property_get_bool("persist.service.bt.hfp.client", false)) {
+        return;
+    }
+
+    tBTA_HF_CLIENT_VOICE_DATA  *p_buf = (tBTA_HF_CLIENT_VOICE_DATA  *)p_buf_in;
+    tBTA_HF_CLIENT_CB* bta_hf_client_cb =
+      bta_hf_client_find_cb_by_handle(p_buf->hdr.layer_specific);
+    /* Send out to HCI and free buffer. */
+    bool en;
+
+    if (p_buf)
+    {
+        if (bta_hf_client_cb->sco_state == BTA_HF_CLIENT_SCO_OPEN_ST)
+        {
+            /* BTM_WriteScoData will add sco header before bt_hdr->offset */
+            BTM_WriteScoData(bta_hf_client_cb->sco_idx, (BT_HDR *)p_buf);
+        }
+        else
+            osi_free(p_buf);
+    }
+
+    return;
+
+}
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */

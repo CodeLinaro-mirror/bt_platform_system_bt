@@ -286,3 +286,23 @@ void BTA_AgSetScoAllowed(bool value) {
 
   bta_sys_sendmsg(p_buf);
 }
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+void BTA_HfAgSendVoiceData(uint16_t handle, uint8_t *p_data, uint8_t len)
+{
+    tBTA_AG_VOICE_DATA  *p_buf = nullptr;
+
+    if ((p_buf = (tBTA_AG_VOICE_DATA *) osi_malloc(sizeof(tBTA_AG_VOICE_DATA))) != nullptr)
+    {
+        p_buf->hdr.event = BTA_AG_SEND_VOICE_DATA_EVT;
+        p_buf->hdr.layer_specific = handle;
+        p_buf->hdr.offset = HCI_SCO_PREAMBLE_SIZE;
+
+        p_buf->hdr.len  = len ;
+        memcpy(p_buf->voice_data, p_data, len) ;
+
+        APPL_TRACE_DEBUG("%s before send",__func__);
+        bta_sys_sendmsg(p_buf);
+    }
+}
+#endif

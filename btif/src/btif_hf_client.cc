@@ -741,7 +741,35 @@ static bt_status_t send_at_cmd(const RawAddress* bd_addr, int cmd, int val1,
 
   return BT_STATUS_SUCCESS;
 }
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+bt_status_t send_hf_voice_data(const RawAddress* bd_addr, uint8_t *p_buf, uint8_t len)
+{
+  btif_hf_client_cb_t* cb = btif_hf_client_get_cb_by_bda(bd_addr->address);
+  BTIF_TRACE_ERROR("%s: Entered",__func__);
+  if (cb == NULL || !is_connected(cb))
+  {
+      return BT_STATUS_FAIL;
+  }
 
+  CHECK_BTHF_CLIENT_SLC_CONNECTED(cb);
+
+  /* parameter check */
+  if (NULL == p_buf) {
+    BTIF_TRACE_EVENT("%s : p_buf is NULL\n", __FUNCTION__);
+    return BT_STATUS_PARM_INVALID;
+  }
+
+  if ((len <= 0) || (len > BTM_SCO_DATA_SIZE_MAX)) {
+    BTIF_TRACE_EVENT("%s : invalid len %u\n", __FUNCTION__, len);
+    return BT_STATUS_PARM_INVALID;
+  }
+
+  BTA_HfClientSendVoiceData(cb->handle, p_buf, len);
+
+  return BT_STATUS_SUCCESS;
+}
+
+#endif
 static const bthf_client_interface_t bthfClientInterface = {
     sizeof(bthf_client_interface_t),
     .init = init,
@@ -762,6 +790,9 @@ static const bthf_client_interface_t bthfClientInterface = {
     .request_last_voice_tag_number = request_last_voice_tag_number,
     .cleanup = cleanup,
     .send_at_cmd = send_at_cmd,
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    .send_voice_data = nullptr,
+#endif
 };
 
 static void process_ind_evt(tBTA_HF_CLIENT_IND* ind) {
@@ -995,7 +1026,12 @@ static void btif_hf_client_upstreams_evt(uint16_t event, char* p_param) {
     case BTA_HF_CLIENT_RING_INDICATION:
       HAL_CBACK(bt_hf_client_callbacks, ring_indication_cb, &cb->peer_bda);
       break;
-    default:
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+    case BTA_HF_CLIENT_SCO_DATA_RX_EVT:
+      BTIF_TRACE_WARNING("%s: Unhandled event: %d", __func__, event);
+      break;
+#endif
+      default:
       BTIF_TRACE_WARNING("%s: Unhandled event: %d", __func__, event);
       break;
   }

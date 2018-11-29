@@ -2123,5 +2123,44 @@ extern void BTM_PCM2Setup_Write(bool clk_master, tBTM_VSC_CMPL_CB* p_arc_cb);
  *
  ******************************************************************************/
 extern tBTM_CONTRL_STATE BTM_PM_ReadControllerState(void);
+#if BTM_SCO_HCI_INCLUDED == TRUE
+/*******************************************************************************
+**
+** Function         BTM_SetScoRxCback
+**
+** Description      This function registers SCO rx data callback if SCO over HCI is enabled.
+**
+** Parameter
+**                  p_sco_data_cb: callback function or SCO data if path is set
+**                                 to transport.
+**
+** Returns          BTM_SUCCESS if the successful.
+**
+**
+*******************************************************************************/
+tBTM_STATUS BTM_SetScoRxCback(int enable);
 
+/*******************************************************************************
+**
+** Function         BTM_WriteScoData
+**
+** Description      This function write SCO data to a specified instance. The data
+**                  to be written p_buf needs to carry an offset of
+**                  HCI_SCO_PREAMBLE_SIZE bytes, and the data length can not
+**                  exceed BTM_SCO_DATA_SIZE_MAX bytes, whose default value is set
+**                  to 60 and is configurable. Data longer than the maximum bytes
+**                  will be truncated.
+**
+** Returns          BTM_SUCCESS: data write is successful
+**                  BTM_ILLEGAL_VALUE: SCO data contains illegal offset value.
+**                  BTM_SCO_BAD_LENGTH: SCO data length exceeds the max SCO packet
+**                                      size.
+**                  BTM_NO_RESOURCES: no resources.
+**                  BTM_UNKNOWN_ADDR: unknown SCO connection handle, or SCO is not
+**                                    routed via HCI.
+**
+**
+*******************************************************************************/
+extern tBTM_STATUS BTM_WriteScoData (uint8_t sco_inx, BT_HDR *p_buf);
+#endif
 #endif /* BTM_API_H */

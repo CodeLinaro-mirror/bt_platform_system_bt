@@ -36,6 +36,10 @@
 #include "utl.h"
 #include <cutils/properties.h>
 
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+#include "bta_ag_int.h"
+#endif
+
 /*****************************************************************************
  *  Constants
  ****************************************************************************/
@@ -912,3 +916,31 @@ void bta_ag_setcodec(tBTA_AG_SCB* p_scb, tBTA_AG_DATA* p_data) {
 
   (*bta_ag_cb.p_cback)(BTA_AG_WBS_EVT, (tBTA_AG*)&val);
 }
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE )
+/*******************************************************************************
+**
+** Function         bta_ag_send_voice_data
+**
+** Description      Send voice data to HCI.
+**
+**
+** Returns          void
+**
+*******************************************************************************/
+void bta_ag_send_voice_data(tBTA_AG_SCB* p_scb, tBTA_AG_DATA* p_buf_in)
+{
+  tBTA_AG_VOICE_DATA  *p_buf = (tBTA_AG_VOICE_DATA  *)p_buf_in;
+  APPL_TRACE_ERROR("%s send to %d sco_idx",__func__,p_scb->sco_idx);
+  if (p_buf)
+  {
+      BTM_WriteScoData(p_scb->sco_idx, (BT_HDR *)p_buf);
+  }
+  else
+  {
+      APPL_TRACE_ERROR("%s p_buf is NULL",__func__);
+  }
+
+  return;
+}
+#endif /* #if (BTM_SCO_HCI_INCLUDED == TRUE ) */

@@ -7,6 +7,8 @@ cc_defaults {
         "dm",
         "hd",
         "hh",
+        "ag",
+        "hf_client"
     ],
     include_dirs: [
         "system/bt",

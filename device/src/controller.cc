@@ -68,6 +68,9 @@ static uint16_t acl_data_size_classic;
 static uint16_t acl_data_size_ble;
 static uint16_t acl_buffer_count_classic;
 static uint8_t acl_buffer_count_ble;
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+uint16_t sco_data_size_classic;
+#endif
 
 static uint8_t ble_white_list_size;
 static uint8_t ble_resolving_list_max_size;
@@ -80,6 +83,10 @@ static uint8_t local_supported_codecs[MAX_LOCAL_SUPPORTED_CODECS_SIZE];
 static uint8_t scrambling_supported_freqs[MAX_SUPPORTED_SCRAMBLING_FREQ_SIZE];
 static uint8_t number_of_local_supported_codecs = 0;
 static uint8_t number_of_scrambling_supported_freqs = 0;
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+static uint8_t sco_flow_control_en = 0;
+extern uint8_t g_sco_flow_contorl_enable_flag;
+#endif
 
 static bool readable;
 static bool ble_supported;
@@ -127,8 +134,15 @@ static future_t* start_up(void) {
 
   // Request the classic buffer size next
   response = AWAIT_COMMAND(packet_factory->make_read_buffer_size());
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  packet_parser->parse_read_buffer_size_response(
+      response, &acl_data_size_classic, &acl_buffer_count_classic, &sco_data_size_classic);
+  LOG_INFO(LOG_TAG, "%s sco_data_size_classic = 0x%x",
+      __func__, sco_data_size_classic);
+#else
   packet_parser->parse_read_buffer_size_response(
       response, &acl_data_size_classic, &acl_buffer_count_classic);
+#endif
 
   // Tell the controller about our buffer sizes and buffer counts next
   // TODO(zachoverflow): factor this out. eww l2cap contamination. And why just
@@ -137,6 +151,33 @@ static future_t* start_up(void) {
       L2CAP_MTU_SIZE, SCO_HOST_BUFFER_SIZE, L2CAP_HOST_FC_ACL_BUFS, 10));
 
   packet_parser->parse_generic_command_complete(response);
+
+#if (BTM_SCO_HCI_INCLUDED == TRUE)
+  if (BT_SOC_ROME_USB == soc_type)
+  {
+    sco_flow_control_en = 0;
+    g_sco_flow_contorl_enable_flag = 0;
+  }
+  else
+  {
+    /* For UART interface, Set SCO flow control enable, and set globle flag */
+    response = AWAIT_COMMAND(packet_factory->make_write_sync_flow_control_enable(1));
+    packet_parser->parse_generic_command_complete(response);
+
+    response = AWAIT_COMMAND(packet_factory->make_read_sync_flow_control_enable());
+    packet_parser->parse_read_sync_flow_control_enable(response, &sco_flow_control_en);
+    if(sco_flow_control_en)
+    {
+      g_sco_flow_contorl_enable_flag = 0;
+    }
+    else
+    {
+      g_sco_flow_contorl_enable_flag = 0;
+    }
+  }
+  LOG_INFO(LOG_TAG, "%s sco_flow_control_en/g_sco_flow_contorl_enable_flag = 0x%x/0x%x",
+        __func__, sco_flow_control_en, g_sco_flow_contorl_enable_flag);
+#endif
 
   if (is_soc_logging_enabled()) {
     LOG_INFO(LOG_TAG, "%s Send command to enable soc logging ", __func__);
