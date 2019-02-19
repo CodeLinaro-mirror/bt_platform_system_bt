@@ -1895,6 +1895,13 @@ static void btif_dm_upstreams_evt(uint16_t event, char* p_param) {
       bd_addr = p_data->link_down.bd_addr;
       btm_set_bond_type_dev(p_data->link_down.bd_addr, BOND_TYPE_UNKNOWN);
 
+#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
+    if (check_cod_hid(&bd_addr))
+    {
+      btif_dm_remove_device_whitelist(bd_addr);
+    }
+#endif
+
 /*special handling for HID devices */
 #if (defined(BTA_HH_INCLUDED) && (BTA_HH_INCLUDED == TRUE))
       btif_hh_remove_device(bd_addr);
@@ -1904,12 +1911,6 @@ static void btif_dm_upstreams_evt(uint16_t event, char* p_param) {
 #endif
       btif_storage_remove_bonded_device(&bd_addr);
       bond_state_changed(BT_STATUS_SUCCESS, bd_addr, BT_BOND_STATE_NONE);
-#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
-    if (check_cod_hid(&bd_addr))
-    {
-	btif_dm_remove_device_whitelist(bd_addr);
-    }
-#endif
       break;
 
     case BTA_DM_BUSY_LEVEL_EVT: {

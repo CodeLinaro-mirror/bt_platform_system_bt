@@ -728,7 +728,11 @@ void bta_dm_process_remove_device(const RawAddress& bd_addr) {
   /* need to remove all pending background connection before unpair */
   BTA_GATTC_CancelOpen(0, bd_addr, false);
 
-  BTM_SecDeleteDevice(bd_addr);
+  if(!BTM_SecDeleteDevice(bd_addr))
+  {
+    APPL_TRACE_ERROR("delete device from security database failed.");
+    return;
+  }
 
   /* remove all cached GATT information */
   BTA_GATTC_Refresh(bd_addr);
