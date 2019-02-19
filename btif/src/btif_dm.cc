@@ -303,6 +303,7 @@ uint32_t lpm_add_index = 0;
 static uint16_t crdump_key;
 uint16_t critical_error_type;
 uint16_t critical_error_freq;
+uint16_t lpm_whitelist_dev_cnt = 0;
 /******************************************************************************
  *  Externs
  *****************************************************************************/
@@ -3342,6 +3343,7 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
 
     if (status == HCI_SUCCESS)
     {
+        ++lpm_whitelist_dev_cnt;
 	BTIF_TRACE_DEBUG("Adding device to whitelist is successful");
 	btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
 	if(btif_yardhold_dev.enableYardhold == TRUE)
@@ -3469,6 +3471,7 @@ static void btif_dm_remove_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
 
     if (status == HCI_SUCCESS)
     {
+        --lpm_whitelist_dev_cnt;
 	BTIF_TRACE_DEBUG("Removing device from whitelist is successful");
     }
     else
@@ -3621,6 +3624,11 @@ bt_status_t btif_dm_lpm_sleep_ind(bool isSleep)
 
     if(isSleep)
     {
+        if(lpm_whitelist_dev_cnt == 0)
+        {
+          BTIF_TRACE_DEBUG("%s Not Sending LPM SLEEP INDICATION to controller as no whitelist devices are present", __FUNCTION__);
+          return BT_STATUS_FAIL;
+        }
 	if(btif_yardhold_dev.enableYardhold == TRUE)
 	    btif_yardhold_dev.systemWentToSleep = TRUE;
 	host_state = 0x01;  //SLEEP INDICATION
