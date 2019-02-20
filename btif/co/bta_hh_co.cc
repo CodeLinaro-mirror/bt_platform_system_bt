@@ -28,6 +28,7 @@
 #include <string.h>
 #include <sys/poll.h>
 #include <unistd.h>
+#include <stack_config.h>
 
 #include "bta_api.h"
 #include "bta_hh_api.h"
@@ -49,6 +50,28 @@ static tBTA_HH_RPT_CACHE_ENTRY sReportCache[BTA_HH_NV_LOAD_MAX];
 #define REPORT_DESC_DIGITIZER_PAGE 0x0D
 #define REPORT_DESC_START_COLLECTION 0xA1
 #define REPORT_DESC_END_COLLECTION 0xC0
+
+static void createHidReportLogs(const RawAddress& bd_addr)
+{
+  char buffer[26];
+  int millisec;
+  struct tm* tm_info;
+  struct timeval tv;
+
+  gettimeofday(&tv, NULL);
+
+  millisec = (tv.tv_usec/1000.0); // Round to nearest millisec
+  if (millisec >= 1000) { // Allow for rounding up to nearest second
+    millisec -= 1000;
+    tv.tv_sec++;
+  }
+
+  tm_info = localtime(&tv.tv_sec);
+
+  strftime(buffer, 26, "%Y:%m:%d %H:%M:%S", tm_info);
+  APPL_TRACE_WARNING("HID Report Time %s.%03d BDAddress %s \n",
+    buffer, millisec,bd_addr.ToString().c_str());
+}
 
 static void remove_digitizer_descriptor(uint8_t* data, uint16_t* length) {
   uint8_t* startDescPtr = data;
@@ -606,6 +629,10 @@ void bta_hh_co_data(uint8_t dev_handle, uint8_t* p_rpt, uint16_t len,
   // Send the HID data to the kernel.
   if ((p_dev->fd >= 0) && p_dev->ready_for_data) {
     bta_hh_co_write(p_dev->fd, p_rpt, len);
+    if(stack_config_get_interface()->get_hid_logging_configuration())
+    {
+      createHidReportLogs(peer_addr);
+    }
   } else {
     APPL_TRACE_WARNING("%s: Error: fd = %d, ready %d, len = %d", __func__,
                        p_dev->fd, p_dev->ready_for_data, len);
