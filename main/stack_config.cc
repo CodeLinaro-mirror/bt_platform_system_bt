@@ -41,6 +41,7 @@ const char* LPM_CRASHDUMP_KEY = "LPM_CRASHDUMP_MSG";
 const char* CRITICAL_ERROR_TYPE= "CRITICAL_ERROR_TYPE";
 const char* CRITICAL_ERROR_FREQ= "CRITICAL_ERROR_FREQ";
 //LPM --
+const char *HID_AUTOMATION_KEY = "HID_AUTOMATION";
 
 static config_t* config;
 
@@ -142,6 +143,11 @@ static const char *get_lpm_ble_conn_params_configuration(void) {
   return config_get_string(config, CONFIG_DEFAULT_SECTION, LPM_BLE_CONN_PARAMS, NULL);
 }
 //LPM --
+
+static bool get_hid_logging_configuration(void) {
+  return config_get_bool(config, CONFIG_DEFAULT_SECTION, HID_AUTOMATION_KEY,false);
+}
+
 static config_t* get_all(void) { return config; }
 
 const stack_config_t interface = {get_trace_config_enabled,
@@ -160,7 +166,8 @@ const stack_config_t interface = {get_trace_config_enabled,
 		                  get_lpm_crashdump_key,
                                   //LPM --
 				  get_critical_error_type,
-                                  get_critical_error_freq
+                                  get_critical_error_freq,
+                                  get_hid_logging_configuration
                                   };
 
 const stack_config_t* stack_config_get_interface(void) { return &interface; }

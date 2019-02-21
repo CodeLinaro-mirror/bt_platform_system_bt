@@ -43,6 +43,7 @@ typedef struct {
   const char* (*get_critical_error_type)(void);
   const char* (*get_critical_error_freq)(void);
   //LPM --
+  bool (*get_hid_logging_configuration)(void);
 } stack_config_t;
 
 const stack_config_t* stack_config_get_interface(void);
