@@ -265,6 +265,7 @@ static void btif_stats_add_bond_event(const RawAddress& bd_addr,
 				      bt_bond_function_t function,
 				      bt_bond_state_t state);
 
+
 #if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
 #define LPM_CONFIG_WAKE_SOURCE_BLE_SCAN       0x01
 #define LPM_CONFIG_WAKE_SOURCE_BLE_ADVERT     0x02
@@ -296,7 +297,8 @@ typedef struct {
 
 btif_yardhold_dev_t btif_yardhold_dev;
 
-btif_bonded_devices_t* lpm_bonded_devices;
+btif_bonded_devices_t lpm_bonded_devices;
+RawAddress current_lpm_device;
 uint32_t lpm_add_index = 0;
 #endif
 
@@ -2951,10 +2953,10 @@ void btif_dm_lpm_set_ble_conn_params_vsc_cback(tBTM_VSC_CMPL *p_params)
     {
 	BTIF_TRACE_DEBUG("LPM SET BLE Conn params Success\n");
 	lpm_add_index = 0;
-	lpm_bonded_devices = btif_storage_fetch_bonded_devices();
+       btif_storage_fetch_bonded_lpm_whitelisted_devices(lpm_bonded_devices);
 	BTIF_TRACE_EVENT("%s: %d bonded devices found", __func__,
-			 lpm_bonded_devices->num_devices);
-	if (lpm_bonded_devices->num_devices)
+			 lpm_bonded_devices.num_devices);
+	if (lpm_bonded_devices.num_devices)
 	{
 	  btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
 	}
@@ -2967,14 +2969,15 @@ void btif_dm_lpm_set_ble_conn_params_vsc_cback(tBTM_VSC_CMPL *p_params)
 
 static void btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable(void)
 {
-  if (lpm_add_index < lpm_bonded_devices->num_devices)
+  if (lpm_add_index < lpm_bonded_devices.num_devices)
   {
+    BTIF_TRACE_DEBUG("lpm_bonded_devices->num_devices %d", lpm_bonded_devices.num_devices);
     BTIF_TRACE_DEBUG("%s: lpm_add_index %x: invoking lpm add whitelist", __FUNCTION__, lpm_add_index);
-    btif_dm_add_device_whitelist(lpm_bonded_devices->devices[lpm_add_index]);
-    lpm_add_index++;
+    btif_dm_add_device_whitelist(lpm_bonded_devices.devices[lpm_add_index]);
   }
   else
   {
+    BTIF_TRACE_ERROR("all lpm devices added");
     // Nothing to be done.
   }
 }
@@ -3345,8 +3348,11 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
     if (status == HCI_SUCCESS)
     {
         ++lpm_whitelist_dev_cnt;
-	BTIF_TRACE_DEBUG("Adding device to whitelist is successful");
-	btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
+        BTIF_TRACE_DEBUG("Adding device to whitelist is successful");
+        if(BT_STATUS_SUCCESS != btif_storage_contains_whitelisted_device(current_lpm_device))
+          btif_storage_add_whitelisted_device(current_lpm_device);
+        ++lpm_add_index;
+        btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
 	if(btif_yardhold_dev.enableYardhold == TRUE)
 	    btif_dm_lpm_le_adv_params(btif_yardhold_dev.bd_addr);
     }
@@ -3365,6 +3371,7 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
 *******************************************************************************/
 void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
 {
+    current_lpm_device = bdaddr;
     uint8_t           param[LPM_ADD_DEV_INFO_LENGTH], *pp;
     uint8_t           sub_code = 0x04;  //Add devices to WHITE LIST for LPM
     uint8_t           addr_type=0x0; //Public:0x0, Random:0x1

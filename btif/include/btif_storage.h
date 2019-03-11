@@ -45,15 +45,27 @@ typedef struct {
 
 /*******************************************************************************
  *
- * Function         btif_storage_fetch_bonded_devices
+ * Function         btif_storage_fetch_bonded_lpm_whitelisted_devices
  *
- * Description      BTIF storage API - Fetches the paired devices.
+ * Description      BTIF storage API - Fetches the bonded devices which were also added the whitelist.
  *
  * Returns          BT_STATUS_SUCCESS if the fetch was successful,
  *                  BT_STATUS_FAIL otherwise
  *
  ******************************************************************************/
-btif_bonded_devices_t* btif_storage_fetch_bonded_devices(void);
+bt_status_t btif_storage_fetch_bonded_lpm_whitelisted_devices(btif_bonded_devices_t& lpm_bonded_devices);
+
+/*******************************************************************************
+ *
+ * Function         btif_storage_contains_whitelisted_device
+ *
+ * Description      BTIF storage API - Checks if the device is already stored.
+ *
+ * Returns          BT_STATUS_SUCCESS if the bt_config.conf contains the device as whitelisted,
+ *                  BT_STATUS_FAIL otherwise
+ *
+ ******************************************************************************/
+bt_status_t btif_storage_contains_whitelisted_device(const RawAddress& bd_addr);
 
 /*******************************************************************************
  *
@@ -143,6 +155,18 @@ bt_status_t btif_storage_add_remote_device(const RawAddress* remote_bd_addr,
 bt_status_t btif_storage_add_bonded_device(RawAddress* remote_bd_addr,
                                            LINK_KEY link_key, uint8_t key_type,
                                            uint8_t pin_length);
+
+/*******************************************************************************
+ *
+ * Function         btif_storage_add_whitelist_device
+ *
+ * Description      BTIF storage API - Adds the newly bonded device to NVRAM
+ *
+ * Returns          BT_STATUS_SUCCESS if the store was successful,
+ *                  BT_STATUS_FAIL otherwise
+ *
+ ******************************************************************************/
+bt_status_t btif_storage_add_whitelisted_device(const RawAddress& remote_bd_addr);
 
 /*******************************************************************************
  *
