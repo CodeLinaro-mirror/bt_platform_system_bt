@@ -62,6 +62,7 @@ typedef enum {
   BTIF_AV_REINIT_AUDIO_IF,
   BTIF_AV_SETUP_CODEC_REQ_EVT,
   BTIF_AV_TRIGGER_HANDOFF_REQ_EVT,
+  BTIF_AV_SINK_QUICK_HANDOFF_EVT,
 } btif_av_sm_event_t;
 
 /*******************************************************************************
@@ -429,5 +430,37 @@ void btif_av_peer_config_dump();
 ** Returns
 ********************************************************************************/
 int btif_av_get_current_playing_dev_idx();
+
+/*******************************************************************************
+**
+** Function         btif_is_a2dp_sink_handoff_required
+**
+** Description      To check if there is need for Soft-Handoff in A2DP Sink.
+**
+** Returns          bool
+*******************************************************************************/
+bool btif_is_a2dp_sink_handoff_required(int idx);
+
+/*******************************************************************************
+**
+** Function         btif_initiate_sink_handoff
+**
+** Description      Intiates operations required to handle Soft-Handoff
+**
+** Returns          void
+*******************************************************************************/
+void btif_initiate_sink_handoff(int idx, bool audio_state_changed);
+
+/*******************************************************************************
+**
+** Function         btif_get_max_allowable_sink_connections
+**
+** Description      Get maximum number of supported Sink Connections
+**                  Currently, Default:2, Max:2
+**                  TODO: Q: Range:{1,5} Deafault:3 Max:5
+**
+** Returns          void
+*******************************************************************************/
+int btif_get_max_allowable_sink_connections();
 
 #endif /* BTIF_AV_H */
