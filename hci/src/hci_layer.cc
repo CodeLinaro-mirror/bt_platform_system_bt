@@ -326,9 +326,16 @@ static void set_data_cb(
   send_data_upwards = std::move(send_data_cb);
 }
 
+bool lpm_block = false;
 static void transmit_command(BT_HDR* command,
                              command_complete_cb complete_callback,
                              command_status_cb status_callback, void* context) {
+
+  if(lpm_block)
+  {
+    return;
+  }
+
   waiting_command_t* wait_entry = reinterpret_cast<waiting_command_t*>(
       osi_calloc(sizeof(waiting_command_t)));
 
