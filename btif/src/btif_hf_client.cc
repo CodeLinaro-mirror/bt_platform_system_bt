@@ -791,7 +791,7 @@ static const bthf_client_interface_t bthfClientInterface = {
     .cleanup = cleanup,
     .send_at_cmd = send_at_cmd,
 #if (BTM_SCO_HCI_INCLUDED == TRUE )
-    .send_voice_data = nullptr,
+    .send_hf_voice_data = send_hf_voice_data,
 #endif
 };
 

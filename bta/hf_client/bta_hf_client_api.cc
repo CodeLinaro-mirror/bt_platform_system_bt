@@ -203,7 +203,6 @@ void BTA_HfClientDumpStatistics(int fd) { bta_hf_client_dump_statistics(fd); }
 void mem_dump(const uint8_t *p, int len, const char *p_title)
 {
     int idx;
-    bool en;
     if(property_get_bool("persist.service.bt.hfp.client", false)) {
         return;
     }

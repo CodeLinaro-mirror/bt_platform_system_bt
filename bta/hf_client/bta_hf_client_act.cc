@@ -490,7 +490,6 @@ void bta_hf_client_send_voice_data(tBTA_HF_CLIENT_DATA*p_buf_in)
     tBTA_HF_CLIENT_CB* bta_hf_client_cb =
       bta_hf_client_find_cb_by_handle(p_buf->hdr.layer_specific);
     /* Send out to HCI and free buffer. */
-    bool en;
 
     if (p_buf)
     {

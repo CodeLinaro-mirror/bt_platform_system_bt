@@ -342,7 +342,7 @@ typedef union {
   tBTA_AG_DISC_RESULT disc_result;
   tBTA_AG_RFC rfc;
   tBTA_AG_CI_RX_WRITE ci_rx_write;
-#if defined(BTM_SCO_HCI_INCLUDED == TRUE)
+#if defined(BTM_SCO_HCI_INCLUDED) && (BTM_SCO_HCI_INCLUDED == TRUE)
     tBTA_AG_VOICE_DATA voice_data;
 #endif
 } tBTA_AG_DATA;
