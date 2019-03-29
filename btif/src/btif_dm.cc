@@ -3425,6 +3425,11 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     UINT8_TO_STREAM (pp, addr_type);
 
     btif_lpm_config_params(&wake_mode, &wakeupFilteringFlags, &wakeSources, &delay_to_sleep);
+    if(!(wakeupFilteringFlags & 0x01))
+    {
+      BTIF_TRACE_DEBUG("%s whitelist is not enabled, so skipping adding of device", __FUNCTION__);
+      return;
+    }
 
     // If source is BLE scan alone then skip fetching various keys (ltk, ...).
     // This is a firmware bug. Once that is fixed then this check can be removed.
@@ -3451,6 +3456,49 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
 #endif
     BTM_VendorSpecificCommand (HCI_VS_LPM_OPCODE,
 				    LPM_ADD_DEV_INFO_LENGTH, param, btif_dm_add_device_whitelist_vsc_cback);
+}
+
+/************************************************************************************
+**
+** Function         btif_dm_get_wakeup_filtering_flags
+**
+** Description      Get the value of lpm wakeup filter flags set in the bt_stack.conf
+**
+** Returns          void
+**
+************************************************************************************/
+
+void btif_dm_get_wakeup_filtering_flags(uint8_t *wakeupFilteringFlags)
+{
+  char conf[64];
+  const char* recv = stack_config_get_interface()->get_lpm_sleep_wake_configuration();
+  char* pch;
+  char* endptr;
+  *wakeupFilteringFlags = 0x00;
+
+  if(!stack_config_get_interface()->get_lpm_sleep_wake_configuration())
+  {
+    BTIF_TRACE_ERROR ("%s: LPM Configuration is not defined", __func__);
+    return;
+  }
+
+  strncpy(conf, recv, 64);
+  conf[63] = 0; // null terminate
+
+  if ((pch = strtok(conf, ",")) != NULL)
+  {
+    BTIF_TRACE_DEBUG ("%s Skipping wake mode token", __FUNCTION__);
+    if ((pch = strtok(NULL, ",")) != NULL)
+    {
+      *wakeupFilteringFlags =  (uint8_t) strtoul(pch, &endptr, 16);
+    }
+    else
+      return;
+  }
+  else
+    return;
+
+  BTIF_TRACE_DEBUG ("%s wakeupFilteringFlags:0x%02x", __FUNCTION__, *wakeupFilteringFlags);
 }
 
 /*******************************************************************************
@@ -3623,6 +3671,7 @@ bt_status_t btif_dm_lpm_sleep_ind(bool isSleep)
     uint8_t           param[LPM_HOST_STATE_IND_LENGTH], *pp;
     uint8_t           sub_code = 0x03;
     uint8_t           host_state;
+    uint8_t           wakeupFilteringFlags;
 
     pp = param;
     memset(param, 0, sizeof(param));
@@ -3630,9 +3679,11 @@ bt_status_t btif_dm_lpm_sleep_ind(bool isSleep)
 
     BTIF_TRACE_DEBUG("%s Send %s INDICATION to controller", __FUNCTION__, isSleep ? "SLEEP":"WAKE");
 
+    btif_dm_get_wakeup_filtering_flags(&wakeupFilteringFlags);
+
     if(isSleep)
     {
-        if(lpm_whitelist_dev_cnt == 0)
+        if((wakeupFilteringFlags == 0x00) || (lpm_whitelist_dev_cnt == 0 && (wakeupFilteringFlags & 0x01)))
         {
           BTIF_TRACE_DEBUG("%s Not Sending LPM SLEEP INDICATION to controller as no whitelist devices are present", __FUNCTION__);
           return BT_STATUS_FAIL;
