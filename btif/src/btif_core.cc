@@ -1675,7 +1675,7 @@ bt_status_t btif_set_host_llr_param(uint16_t host_scan_interval)
         BTIF_TRACE_DEBUG("\n FW ERR LOGGING OPTION=%d\n",mode);
         return btif_config_fw_error_logging(mode);
     }
-    BTIF_TRACE_ERROR("[Qualcomm]%s: Need to be implemented!!!", __FUNCTION__);
+    BTIF_TRACE_ERROR("%s: Need to be implemented!!!", __FUNCTION__);
     return BT_STATUS_UNSUPPORTED;
 }
 void btif_hci_logerr_vsc_cback(tBTM_VSC_CMPL *p_params)
