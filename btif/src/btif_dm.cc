@@ -3611,7 +3611,6 @@ void btif_dm_sleep_wake_ind_vsc_cback(tBTM_VSC_CMPL *pCmplEvt, bool sleep)
 
 	if (sleep == TRUE)
 	{
-	    lpm_block = true;
 	    if (property_set("qcom.bluetooth.hoststate", "sleep") < 0)
 	    {
 	      BTIF_TRACE_DEBUG("%s: Failed to set the property \"sleep\"", __FUNCTION__);
@@ -3621,7 +3620,10 @@ void btif_dm_sleep_wake_ind_vsc_cback(tBTM_VSC_CMPL *pCmplEvt, bool sleep)
 	}
     }
     else
-	BTIF_TRACE_ERROR("%s Indication Failed", str);
+    {
+      lpm_block = false;
+      BTIF_TRACE_ERROR("%s Indication Failed", str);
+    }
 }
 
 /*******************************************************************************
@@ -3694,6 +3696,7 @@ bt_status_t btif_dm_lpm_sleep_ind(bool isSleep)
 	UINT8_TO_STREAM (pp, host_state);
 	BTM_VendorSpecificCommand(HCI_VS_LPM_OPCODE, LPM_HOST_STATE_IND_LENGTH,
 					 param, btif_sleep_ind_vsc_cback);
+        lpm_block = true;
     }
     else
     {
