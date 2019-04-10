@@ -514,7 +514,7 @@ bt_status_t btif_storage_fetch_bonded_lpm_whitelisted_devices(btif_bonded_device
       continue;
     }
     int value;
-    if(btif_config_get_int(name, "WhitelistedDevice", &value)){
+    if(btif_config_get_int(name, CONFIG_DEVICE_TYPE_WHITELIST, &value)){
       BTIF_TRACE_DEBUG("lpm bonded device : %s", name);
       RawAddress bd_addr;
       RawAddress::FromString(name, bd_addr);
@@ -527,7 +527,7 @@ bt_status_t btif_storage_fetch_bonded_lpm_whitelisted_devices(btif_bonded_device
 
 /*******************************************************************************
  *
- * Function         btif_storage_contains_whitelisted_device
+ * Function         btif_storage_contains_config_device_type
  *
  * Description      BTIF storage API - Checks if the device is already stored.
  *
@@ -535,7 +535,7 @@ bt_status_t btif_storage_fetch_bonded_lpm_whitelisted_devices(btif_bonded_device
  *                  BT_STATUS_FAIL otherwise
  *
  ******************************************************************************/
-bt_status_t btif_storage_contains_whitelisted_device(const RawAddress& bd_addr){
+bt_status_t btif_storage_contains_config_device_type(const RawAddress& bd_addr, const char* type){
     BTIF_TRACE_DEBUG("%s", __func__);
     if(btif_config_section_begin() == NULL)
         return BT_STATUS_FAIL;
@@ -546,12 +546,14 @@ bt_status_t btif_storage_contains_whitelisted_device(const RawAddress& bd_addr){
           continue;
         if(!std::strncmp(bd_addr.ToString().c_str(),name,17)){
           int value;
-          if(btif_config_get_int(name, "WhitelistedDevice", &value)){
-             return BT_STATUS_SUCCESS;
+            if(btif_config_get_int(name, type, &value))
+            {
+              return BT_STATUS_SUCCESS;
             }
-          else{
-             return BT_STATUS_FAIL;
-           }
+            else
+            {
+              return BT_STATUS_FAIL;
+            }
         }
     }
     BTIF_TRACE_DEBUG("%s: bt_config.conf doesn't contain the address: %s", __FUNCTION__, bd_addr.ToString().c_str());
@@ -842,7 +844,7 @@ bt_status_t btif_storage_add_bonded_device(RawAddress* remote_bd_addr,
 
 /*******************************************************************************
  *
- * Function         btif_storage_add_whitelisted_device
+ * Function         btif_storage_add_config_device_type
  *
  * Description      BTIF storage API - Adds the newly bonded device to NVRAM
  *                  that are supposed to be added to the lpm whitelist
@@ -851,10 +853,11 @@ bt_status_t btif_storage_add_bonded_device(RawAddress* remote_bd_addr,
  *                  BT_STATUS_FAIL otherwise
  *
  ******************************************************************************/
-bt_status_t btif_storage_add_whitelisted_device(const RawAddress& remote_bd_addr){
+bt_status_t btif_storage_add_config_device_type(const RawAddress& remote_bd_addr, const char* type){
   BTIF_TRACE_DEBUG("%s", __FUNCTION__);
+  int ret = 0;
   const char* bdstr = remote_bd_addr.ToString().c_str();
-  int ret = btif_config_set_int(bdstr, "WhitelistedDevice", 1);
+  ret = btif_config_set_int(bdstr, type, 1);
   /* write bonded info immediately */
   btif_config_flush();
   return ret ? BT_STATUS_SUCCESS : BT_STATUS_FAIL;

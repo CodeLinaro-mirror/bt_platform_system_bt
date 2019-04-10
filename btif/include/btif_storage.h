@@ -27,6 +27,9 @@
 /*******************************************************************************
  *  Constants & Macros
  ******************************************************************************/
+#define CONFIG_DEVICE_TYPE_YARDHOLD "YardholdDevice"
+#define CONFIG_DEVICE_TYPE_WHITELIST "WhitelistedDevice"
+
 #define BTIF_STORAGE_FILL_PROPERTY(p_prop, t, l, p_v) \
   do {                                                \
     (p_prop)->type = (t);                             \
@@ -57,7 +60,7 @@ bt_status_t btif_storage_fetch_bonded_lpm_whitelisted_devices(btif_bonded_device
 
 /*******************************************************************************
  *
- * Function         btif_storage_contains_whitelisted_device
+ * Function         btif_storage_contains_config_device_type
  *
  * Description      BTIF storage API - Checks if the device is already stored.
  *
@@ -65,7 +68,7 @@ bt_status_t btif_storage_fetch_bonded_lpm_whitelisted_devices(btif_bonded_device
  *                  BT_STATUS_FAIL otherwise
  *
  ******************************************************************************/
-bt_status_t btif_storage_contains_whitelisted_device(const RawAddress& bd_addr);
+bt_status_t btif_storage_contains_config_device_type(const RawAddress& bd_addr, const char* type);
 
 /*******************************************************************************
  *
@@ -158,7 +161,7 @@ bt_status_t btif_storage_add_bonded_device(RawAddress* remote_bd_addr,
 
 /*******************************************************************************
  *
- * Function         btif_storage_add_whitelist_device
+ * Function         btif_storage_add_config_device_type
  *
  * Description      BTIF storage API - Adds the newly bonded device to NVRAM
  *
@@ -166,7 +169,7 @@ bt_status_t btif_storage_add_bonded_device(RawAddress* remote_bd_addr,
  *                  BT_STATUS_FAIL otherwise
  *
  ******************************************************************************/
-bt_status_t btif_storage_add_whitelisted_device(const RawAddress& remote_bd_addr);
+bt_status_t btif_storage_add_config_device_type(const RawAddress& remote_bd_addr, const char* type);
 
 /*******************************************************************************
  *

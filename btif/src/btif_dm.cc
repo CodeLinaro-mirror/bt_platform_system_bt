@@ -3157,6 +3157,7 @@ void btif_dm_store_yardhold_device(const RawAddress& bdaddr)
 {
     btif_yardhold_dev.bd_addr = bdaddr;
     btif_yardhold_dev.enableYardhold = TRUE;
+    btif_storage_add_config_device_type(btif_yardhold_dev.bd_addr, CONFIG_DEVICE_TYPE_YARDHOLD);
 }
 
 void btif_dm_yardhold_wake_indication()
@@ -3349,8 +3350,13 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
     {
         ++lpm_whitelist_dev_cnt;
         BTIF_TRACE_DEBUG("Adding device to whitelist is successful");
-        if(BT_STATUS_SUCCESS != btif_storage_contains_whitelisted_device(current_lpm_device))
-          btif_storage_add_whitelisted_device(current_lpm_device);
+        if(BT_STATUS_SUCCESS != btif_storage_contains_config_device_type(current_lpm_device, CONFIG_DEVICE_TYPE_WHITELIST))
+          btif_storage_add_config_device_type(current_lpm_device, CONFIG_DEVICE_TYPE_WHITELIST);
+        if(BT_STATUS_SUCCESS == btif_storage_contains_config_device_type(current_lpm_device, CONFIG_DEVICE_TYPE_YARDHOLD))
+          {
+            btif_yardhold_dev.bd_addr = current_lpm_device;
+            btif_yardhold_dev.enableYardhold = TRUE;
+          }
         ++lpm_add_index;
         btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
 	if(btif_yardhold_dev.enableYardhold == TRUE)
