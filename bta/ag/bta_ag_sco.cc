@@ -164,7 +164,7 @@ static void bta_ag_sco_disc_cback(uint16_t sco_idx) {
 
   if (handle != 0) {
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
-    if( property_get_bool("persist.service.bt.hfp.client", false)) {
+    if( property_get_bool("persist.service.bt.hfp.client", false) == false) {
         tBTM_STATUS status =
                 BTM_ConfigScoPath(ESCO_DATA_PATH_PCM, NULL, NULL, true);
         APPL_TRACE_DEBUG("%s: sco close config status = %d", __func__, status);
@@ -245,7 +245,7 @@ static void bta_ag_sco_disc_cback(uint16_t sco_idx) {
 static void bta_ag_sco_read_cback(uint16_t sco_inx, BT_HDR* p_data,
         tBTM_SCO_DATA_FLAG status)
 {
-  if( property_get_bool("persist.service.bt.hfp.client", true)) {
+  if( property_get_bool("persist.service.bt.hfp.client", true) == true) {
       return;
   }
 
@@ -526,7 +526,7 @@ static void bta_ag_create_pending_sco(tBTA_AG_SCB* p_scb, bool is_local) {
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
     /* initialize SCO setup, no voice setting for AG, data rate <==> sample
      * rate */
-    if(property_get_bool("persist.service.bt.hfp.client", false)) {
+    if(property_get_bool("persist.service.bt.hfp.client", false) == false) {
 
         BTM_ConfigScoPath(ESCO_DATA_PATH_HCI, bta_ag_sco_read_cback, NULL,
                       TRUE);
@@ -644,7 +644,7 @@ static void bta_ag_sco_event(tBTA_AG_SCB* p_scb, uint8_t event) {
 #endif
 
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
-    if( property_get_bool("persist.service.bt.hfp.client", false)) {
+    if( property_get_bool("persist.service.bt.hfp.client", false) == false) {
         if (event == BTA_AG_SCO_CI_DATA_E) {
         APPL_TRACE_ERROR("%s BTA_AG_SCO_CI_DATA_E",__func__);
             while (true) {
@@ -1370,7 +1370,7 @@ void bta_ag_sco_conn_open(tBTA_AG_SCB* p_scb,
 
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
   /* open SCO codec if SCO is routed through transport */
-    if( property_get_bool("persist.service.bt.hfp.client", false)) {
+    if( property_get_bool("persist.service.bt.hfp.client", false) == false) {
   bta_dm_sco_co_open(bta_ag_scb_to_idx(p_scb), BTA_SCO_OUT_PKT_SIZE,
                      BTA_AG_CI_SCO_DATA_EVT);
     }
@@ -1452,7 +1452,7 @@ void bta_ag_sco_conn_rsp(tBTA_AG_SCB* p_scb,
     bta_sys_sco_use(BTA_ID_AG, p_scb->app_id, p_scb->peer_addr);
     /* When HS initiated SCO, it cannot be WBS. */
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
-  if( property_get_bool("persist.service.bt.hfp.client", false)) {
+  if( property_get_bool("persist.service.bt.hfp.client", false)== false) {
       /* Configure the transport being used */
       BTM_ConfigScoPath(ESCO_DATA_PATH_HCI, bta_ag_sco_read_cback, NULL, TRUE);
   }
@@ -1478,7 +1478,7 @@ void bta_ag_sco_conn_rsp(tBTA_AG_SCB* p_scb,
 void bta_ag_ci_sco_data(UNUSED_ATTR tBTA_AG_SCB* p_scb,
                         UNUSED_ATTR tBTA_AG_DATA* p_data) {
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
-    if( property_get_bool("persist.service.bt.hfp.client", false)) {
+    if( property_get_bool("persist.service.bt.hfp.client", false) == false) {
   bta_ag_sco_event(p_scb, BTA_AG_SCO_CI_DATA_E);
     }
 #endif

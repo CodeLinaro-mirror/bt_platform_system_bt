@@ -482,7 +482,7 @@ void bta_hf_client_svc_conn_open(tBTA_HF_CLIENT_DATA* p_data) {
 void bta_hf_client_send_voice_data(tBTA_HF_CLIENT_DATA*p_buf_in)
 {
 
-    if(property_get_bool("persist.service.bt.hfp.client", false)) {
+    if(property_get_bool("persist.service.bt.hfp.client", false) == false) {
         return;
     }
 

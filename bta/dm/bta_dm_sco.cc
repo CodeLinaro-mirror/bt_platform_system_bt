@@ -735,7 +735,7 @@ static char* get_sco_test_loop(char* test_loop) {
 
 static uint16_t get_peer_codec_type(const RawAddress& bd_addr)
 {
-    if(property_get_bool("persist.service.bt.hfp.client", true)){
+    if(property_get_bool("persist.service.bt.hfp.client", true) == true){
         tBTA_HF_CLIENT_CB* test_client_cb = NULL;
         test_client_cb = bta_hf_client_find_cb_by_bda(bd_addr);
 
@@ -743,7 +743,7 @@ static uint16_t get_peer_codec_type(const RawAddress& bd_addr)
                 __FUNCTION__, test_client_cb->negotiated_codec);
 
         return test_client_cb->negotiated_codec;
-    } else if(property_get_bool("persist.service.bt.hfp.client", false)){
+    } else if(property_get_bool("persist.service.bt.hfp.client", false) == false){
         tBTA_AG_SCO_CB* p_sco =  &bta_ag_cb.sco;
         tBTA_AG_SCB* p_scb = p_sco->p_curr_scb;
         return p_scb->sco_codec;
@@ -756,12 +756,12 @@ static uint32_t get_sco_pkt_size_by_codec(const RawAddress& bd_addr)
 
     int codec = 0;
 
-    if(property_get_bool("persist.service.bt.hfp.client", true)){
+    if(property_get_bool("persist.service.bt.hfp.client", true) == true){
         tBTA_HF_CLIENT_CB* test_hf_cb =  bta_hf_client_find_cb_by_bda(bd_addr);
         codec = test_hf_cb->negotiated_codec;
         BTM_TRACE_DEBUG("%s, intf_type:%d setup codec %d",
                 __FUNCTION__, pcm_file_g.intf_type, test_hf_cb->negotiated_codec);
-    } else if(property_get_bool("persist.service.bt.hfp.client", false)){
+    } else if(property_get_bool("persist.service.bt.hfp.client", false) == false){
         tBTA_AG_SCO_CB* p_sco =  &bta_ag_cb.sco;
         tBTA_AG_SCB* test_ag_cb = p_sco->p_curr_scb;
         codec = test_ag_cb->sco_codec;
@@ -836,7 +836,6 @@ static void sco_test_timer_handle(UNUSED_ATTR void* context)
 
     goto end_send_pkt;
   }
-
   /* uart flow control, just send out pkt to the queue,
   <btm_sco_check_send_pkts> will dequeue the num controlled by
   make sure pending pkt less then the max value*/
@@ -1201,6 +1200,7 @@ void bta_sco_test_save_voice_2_file(uint8_t* p_data, uint8_t len)
                __FUNCTION__, pcm_file_g.rx_save_fd);
         return;
     }
+    APPL_TRACE_ERROR("%s: writing PCM data to file len %d",__FUNCTION__, len);
     write(pcm_file_g.rx_save_fd, p_data, len);
 
     return;

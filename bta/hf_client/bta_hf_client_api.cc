@@ -203,7 +203,7 @@ void BTA_HfClientDumpStatistics(int fd) { bta_hf_client_dump_statistics(fd); }
 void mem_dump(const uint8_t *p, int len, const char *p_title)
 {
     int idx;
-    if(property_get_bool("persist.service.bt.hfp.client", false)) {
+    if(property_get_bool("persist.service.bt.hfp.client", false) == false) {
         return;
     }
 
@@ -233,7 +233,7 @@ void mem_dump(const uint8_t *p, int len, const char *p_title)
  *******************************************************************************/
 void BTA_HfClientSendVoiceData(uint16_t handle, uint8_t *p_data, uint8_t len)
 {
-    if( property_get_bool("persist.service.bt.hfp.client", false)) {
+    if( property_get_bool("persist.service.bt.hfp.client", false) == false) {
         return;
     }
 

@@ -1281,7 +1281,7 @@ void l2c_link_process_num_completed_pkts(uint8_t* p) {
 #endif
 
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
-    if ( property_get_bool("persist.service.bt.hfp.client", true) ) {
+    if ( property_get_bool("persist.service.bt.hfp.client", true) == true) {
         if(0x1 == g_sco_flow_contorl_enable_flag)
         {
             /*if sco flow control is enable, handle the event*/

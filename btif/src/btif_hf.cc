@@ -1947,7 +1947,8 @@ const bthf_interface_t* btif_hf_get_interface() {
 #if (BTM_SCO_HCI_INCLUDED == TRUE)
 bt_status_t send_voice_data(RawAddress* bd_addr, uint8_t *p_buf, uint8_t len)
 {
-  if(property_get_bool("persist.service.bt.hfp.client", false)){
+  BTIF_TRACE_ERROR("%s:prop %d & %d",__FUNCTION__, property_get_bool("persist.service.bt.hfp.client", false), property_get_bool("persist.service.bt.hfp.client", true) );
+  if(property_get_bool("persist.service.bt.hfp.client", false) == false){
       BTIF_TRACE_ERROR("%s: ag enabled: sending",__FUNCTION__);
       btif_hf_cb_t* cb = nullptr;
       int index = btif_hf_idx_by_bdaddr(bd_addr);
@@ -1959,7 +1960,7 @@ bt_status_t send_voice_data(RawAddress* bd_addr, uint8_t *p_buf, uint8_t len)
       }
 
       BTA_HfAgSendVoiceData(cb->handle, p_buf, len);
-  }else if(property_get_bool("persist.service.bt.hfp.client", true)){
+  }else if(property_get_bool("persist.service.bt.hfp.client", true) == true){
       BTIF_TRACE_ERROR("%s: hf enabled: sending",__FUNCTION__);
       send_hf_voice_data( bd_addr, p_buf, len);
   }

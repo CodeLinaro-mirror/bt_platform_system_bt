@@ -711,7 +711,7 @@ bool bta_hf_client_hdl_event(BT_HDR* p_msg) {
 
 #if (BTM_SCO_HCI_INCLUDED == TRUE )
     case BTA_HF_CLIENT_SEND_VOICE_DATA_EVT:
-      if( property_get_bool("persist.sco_hci.hf.enabled", true)) {
+      if( property_get_bool("persist.sco_hci.hf.client", true) == true) {
           freebuf = bta_hf_client_hdl_sendvoice_event((tBTA_HF_CLIENT_DATA *) p_msg);
       }
       break;
@@ -751,7 +751,7 @@ bool bta_hf_client_hdl_sendvoice_event(tBTA_HF_CLIENT_DATA *p_data)
     bta_hf_client_find_cb_by_handle(p_data->hdr.layer_specific);
 
 #if BTA_HF_CLIENT_DEBUG == TRUE
-    if( !property_get_bool("persist.sco_hci.hf.enabled", true)) {
+    if( !property_get_bool("persist.sco_hci.hf.client", true) == true) {
     uint16_t  in_event = BTA_HF_CLIENT_SEND_VOICE_DATA_EVT;
     tBTA_HF_CLIENT_CB* bta_hf_client_cb =
         bta_hf_client_find_cb_by_handle(p_data->hdr.layer_specific);
