@@ -36,13 +36,24 @@
 #include "utl.h"
 
 /*****************************************************************************
- *  Constants
+ *  Constants & Macros
  ****************************************************************************/
 
 static const tBTA_SYS_REG bta_dm_reg = {bta_dm_sm_execute, bta_dm_sm_disable};
 
 static const tBTA_SYS_REG bta_dm_search_reg = {bta_dm_search_sm_execute,
                                                bta_dm_search_sm_disable};
+
+#define READ_RSSI_LENGTH 7
+
+/*****************************************************************************
+ *  Externs
+ ****************************************************************************/
+#if (defined READ_RSSI_ENABLED && READ_RSSI_ENABLED == TRUE)
+
+extern bt_status_t btif_rssi_rcvd_vsc_cback(bt_status_t status, int last_rssi);
+
+#endif
 
 /*******************************************************************************
  *
@@ -332,6 +343,80 @@ void BTA_DmDiscoverUUID(const RawAddress& bd_addr, tSDP_UUID* uuid,
 
   bta_sys_sendmsg(p_msg);
 }
+
+#if (defined READ_RSSI_ENABLED && READ_RSSI_ENABLED == TRUE)
+/*******************************************************************************
+**
+** Function         BTA_RssiRcvdVscCallback
+**
+** Description      This is the callback function for Read last RSSI VSC
+**
+**
+** Returns          void
+**
+*******************************************************************************/
+void BTA_RssiRcvdVscCallback(tBTM_VSC_CMPL *pCmplEvt)
+{
+    uint8_t status = 0xFF;
+    uint8_t rssi_value_type= 0xFF;
+    RawAddress bd_addr;
+    int8_t rssi_value= -0x80;
+    uint8_t *p;
+
+    APPL_TRACE_API("%s", __FUNCTION__);
+
+    /* Check status of command complete event */
+    if((pCmplEvt->opcode == HCI_VS_READ_RSSI_OPCODE) &&
+        (pCmplEvt->param_len > 0))
+    {
+      p = pCmplEvt->p_param_buf;
+      APPL_TRACE_API("BTA_RssiRcvdVscCallback: response [0x%x:0x%x:0x%x:0x%x:0x%x:0x%x:0x%x]", *(p+2), *(p+3), *(p+4), *(p+5), *(p+6), *(p+7), *(p+8));
+      STREAM_TO_UINT8(status, p);
+    }
+
+    if(status == HCI_SUCCESS)
+    {
+      STREAM_TO_UINT8(rssi_value_type, p);
+      STREAM_TO_BDADDR(bd_addr, p);
+      STREAM_TO_INT8(rssi_value, p);
+      btif_rssi_rcvd_vsc_cback(BT_STATUS_SUCCESS, rssi_value);
+    }
+    else
+    {
+      APPL_TRACE_API("BTA_RssiRcvdVscCallback: RSSI cmd failed");
+      btif_rssi_rcvd_vsc_cback(BT_STATUS_FAIL, rssi_value);
+    }
+}
+
+/*******************************************************************************
+**
+** Function         BTA_DmReadRssi
+**
+** Description      This function Read RSSI value for a peer device
+**                  device
+**
+**
+** Returns          tBTA_STATUS
+**
+*******************************************************************************/
+tBTA_STATUS BTA_DmReadRssi(const RawAddress& bd_addr)
+{
+    uint8_t           param[READ_RSSI_LENGTH];
+    uint8_t           *pp;
+    uint8_t           rssi_value_type;
+    pp = param;
+
+    memset(param, 0, sizeof(param));
+
+    //send vsc to read RSSI
+    rssi_value_type = 0x01;
+    UINT8_TO_STREAM (pp, rssi_value_type);
+    BDADDR_TO_STREAM (pp, bd_addr);
+    APPL_TRACE_API("BTA_DmReadRssi : sending vendor for rssi_value_type %d, cmd [0x%x:0x%x:0x%x:0x%x:0x%x:0x%x:0x%x]",rssi_value_type, param[0], param[1], param[2], param[3], param[4], param[5], param[6]);
+    BTM_VendorSpecificCommand(HCI_VS_READ_RSSI_OPCODE, READ_RSSI_LENGTH, param, BTA_RssiRcvdVscCallback);
+    return BTA_SUCCESS;
+}
+#endif
 
 /*******************************************************************************
  *

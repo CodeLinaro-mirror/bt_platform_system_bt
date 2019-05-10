@@ -1532,4 +1532,9 @@ single PDU.
 #ifndef LPM_SLEEP_WAKEUP
 #define LPM_SLEEP_WAKEUP TRUE
 #endif
+
+/* Enable/Disable Read RSSI API support for Android*/
+#ifndef READ_RSSI_ENABLED
+#define READ_RSSI_ENABLED TRUE
+#endif
 #endif /* BT_TARGET_H */

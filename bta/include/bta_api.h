@@ -1264,6 +1264,20 @@ extern void BTA_DmDiscoverUUID(const RawAddress& bd_addr, tSDP_UUID* uuid,
 tBTA_STATUS BTA_DmGetCachedRemoteName(const RawAddress& remote_device,
                                       uint8_t** pp_cached_name);
 
+#if (defined READ_RSSI_ENABLED && READ_RSSI_ENABLED == TRUE)
+/*******************************************************************************
+**
+** Function         BTA_DmReadRssi
+**
+** Description      This function initiates a read rssi request for a perticular peer device.
+**
+**
+** Returns          BTA_SUCCESS if RSSI is read properly, otherwise error code
+**
+*******************************************************************************/
+extern tBTA_STATUS BTA_DmReadRssi(const RawAddress& bd_addr);
+#endif
+
 /*******************************************************************************
  *
  * Function         BTA_DmBond

@@ -446,6 +446,18 @@ static int lpm_sleep_ind(uint8_t isSleep)
 }
 #endif
 
+#if (defined READ_RSSI_ENABLED && READ_RSSI_ENABLED == TRUE)
+static int read_rssi(const RawAddress *bd_addr)
+{
+    LOG_INFO(LOG_TAG, "read_rssi");
+    /* sanity check */
+    if (interface_ready() == FALSE)
+        return BT_STATUS_NOT_READY;
+
+    return btif_dm_read_rssi(bd_addr);
+}
+#endif
+
 static const bt_interface_t bluetoothInterface = {
     sizeof(bluetoothInterface),
     init,
@@ -481,6 +493,11 @@ static const bt_interface_t bluetoothInterface = {
     interop_database_add,
 #if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
     lpm_sleep_ind,
+#else
+    NULL,
+#endif
+#if (defined READ_RSSI_ENABLED && READ_RSSI_ENABLED == TRUE)
+    read_rssi,
 #else
     NULL,
 #endif

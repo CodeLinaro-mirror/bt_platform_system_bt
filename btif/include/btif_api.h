@@ -455,4 +455,17 @@ void btif_debug_bond_event_dump(int fd);
 *******************************************************************************/
 bt_status_t btif_dm_lpm_sleep_ind(bool isSleep);
 #endif
+
+#if (defined READ_RSSI_ENABLED && READ_RSSI_ENABLED == TRUE)
+/*******************************************************************************
+**
+** Function         btif_dm_read_rssi
+**
+** Description     Read RSSI value for the remote device
+**
+** Returns          bt_status_t
+**
+*******************************************************************************/
+bt_status_t btif_dm_read_rssi(const RawAddress *remote_addr);
+#endif
 #endif /* BTIF_API_H */

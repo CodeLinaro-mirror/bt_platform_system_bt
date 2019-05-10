@@ -3722,6 +3722,23 @@ bt_status_t btif_dm_lpm_sleep_ind(bool isSleep)
     return BT_STATUS_SUCCESS;
 }
 #endif
+
+#if (defined READ_RSSI_ENABLED && READ_RSSI_ENABLED == TRUE)
+/*******************************************************************************
+**
+** Function         btif_rssi_rcvd_vsc_cback
+**
+** Description      Read RSSI VSC callback
+**
+** Returns          void
+**
+*******************************************************************************/
+void btif_rssi_rcvd_vsc_cback(bt_status_t status, int last_rssi)
+{
+    BTIF_TRACE_DEBUG("%s : status %d, RSSI %d", __FUNCTION__, status, last_rssi);
+    HAL_CBACK(bt_hal_cbacks, rssi_rcvd_cb, status, last_rssi);
+}
+#endif
 /*****************************************************************************
  *
  *   btif api functions (no context switch)
@@ -3954,6 +3971,32 @@ bt_status_t btif_dm_remove_bond(const RawAddress* bd_addr) {
 
   return BT_STATUS_SUCCESS;
 }
+
+#if (defined READ_RSSI_ENABLED && READ_RSSI_ENABLED == TRUE)
+/*******************************************************************************
+**
+** Function         btif_dm_read_rssi
+**
+** Description      Read RSSI for a remote device
+**
+** Returns          bt_status_t
+**
+*******************************************************************************/
+bt_status_t btif_dm_read_rssi(const RawAddress *bd_addr)
+{
+    uint16_t conn_state;
+
+    conn_state = BTA_DmGetConnectionState(*bd_addr);
+    if (!conn_state) /* 0 being BTA_DM_NOT_CONNECTED , 1 being BTA_DM_CONNECTED */
+    {
+      BTIF_TRACE_ERROR("btif_dm_read_rssi : device not connected");
+      HAL_CBACK(bt_hal_cbacks, rssi_rcvd_cb, BT_STATUS_RMT_DEV_DOWN, 0);
+      return BT_STATUS_RMT_DEV_DOWN;
+    }
+    BTA_DmReadRssi(*bd_addr);
+    return BT_STATUS_SUCCESS;
+}
+#endif
 
 /*******************************************************************************
  *
