@@ -1676,6 +1676,8 @@ static ssize_t in_read(struct audio_stream_in* stream, void* buffer,
   /* only allow autostarting if we are in stopped or standby */
   if ((in->common.state == AUDIO_A2DP_STATE_STOPPED) ||
       (in->common.state == AUDIO_A2DP_STATE_STANDBY)) {
+    /* Wait for 250ms before proceeding to prevent auto start from causing issues */
+    usleep(250000);
     if (start_audio_datapath(&in->common) < 0) {
       goto error;
     }
