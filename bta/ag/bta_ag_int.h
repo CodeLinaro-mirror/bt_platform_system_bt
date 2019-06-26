@@ -72,9 +72,8 @@
 /*These parameters for genoa*/
 #define SCO_AG_CI_RX_DATA_LENGTH 500
 #define SCO_TOTAL_XMIT_WIN    4 /*fixed value*/
-#define SCO_TEST_TIMER_MS     10 /*ms*/
-#define PKT_NUM_PERI_TIMER_UART  3/*2-no flow control*//*3-flow control*/
-#define PKT_NUM_PERI_TIMER_USB  5
+#define SCO_TEST_TIMER_MS     9 /*ms*/
+#define PKT_NUM_PER_TRANSACTION  3
 #define TX_BYTES_PER_PKT            240
 #define TX_BYTES_PER_PKT_CVSD            60/*240*/
 #define TX_BYTES_PER_PKT_MSBC            120/*240*/
@@ -82,9 +81,7 @@
 #define TX_BYTES_PER_PKT_MSBC_USB            96
 #endif
 
-// KN: Commented below code to make it work for cUSB & sUSB SCO over HCI - NBS & WBS
-//#define READ_BUFFER_SIZE_MAX PKT_NUM_PERI_TIMER_UART*TX_BYTES_PER_PKT_MSBC+10
-#define READ_BUFFER_SIZE_MAX PKT_NUM_PERI_TIMER_USB*TX_BYTES_PER_PKT_MSBC+10
+#define READ_BUFFER_SIZE_MAX PKT_NUM_PER_TRANSACTION*TX_BYTES_PER_PKT_MSBC+10
 
 #define PCM_LOG_RATE_LIMIT  20
 #define SCO_TRANSMIT_ON_HOLD_MAX  10

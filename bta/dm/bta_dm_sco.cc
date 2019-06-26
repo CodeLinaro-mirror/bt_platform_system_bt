@@ -936,12 +936,12 @@ static ScoTestStatus bta_sco_test_control_init(void)
   else if (BT_SOC_ROME_USB == soc_type)
   {
     pcm_file_g.intf_type = BT_USB_INTERFACE;
-    pcm_file_g.pkt_num_per_trans = PKT_NUM_PERI_TIMER_USB;
+    pcm_file_g.pkt_num_per_trans = PKT_NUM_PER_TRANSACTION;
   }
   else
   {
     pcm_file_g.intf_type = BT_UART_INTERFACE;
-    pcm_file_g.pkt_num_per_trans = PKT_NUM_PERI_TIMER_UART;
+    pcm_file_g.pkt_num_per_trans = PKT_NUM_PER_TRANSACTION;
   }
 
   APPL_TRACE_DEBUG("%s, soc_type: %d, intf_type: %d",
