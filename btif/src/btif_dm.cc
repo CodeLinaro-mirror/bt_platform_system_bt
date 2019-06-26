@@ -3348,6 +3348,8 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
 
     if (status == HCI_SUCCESS)
     {
+        const char* current_lpm_device_char = current_lpm_device.ToString().c_str();
+        int dev_type;
         ++lpm_whitelist_dev_cnt;
         BTIF_TRACE_DEBUG("Adding device to whitelist is successful");
         if(BT_STATUS_SUCCESS != btif_storage_contains_config_device_type(current_lpm_device, CONFIG_DEVICE_TYPE_WHITELIST))
@@ -3361,6 +3363,13 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
         btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
 	if(btif_yardhold_dev.enableYardhold == TRUE)
 	    btif_dm_lpm_le_adv_params(btif_yardhold_dev.bd_addr);
+        else{
+            if(btif_config_get_int(current_lpm_device_char,"DevType", &dev_type)){
+                BTIF_TRACE_DEBUG("%s Device type is %d", __func__, dev_type);
+                if(dev_type !=BT_DEVICE_TYPE_BREDR)
+                    btif_dm_lpm_le_adv_params(current_lpm_device);
+            }
+        }
     }
     else
 	BTIF_TRACE_ERROR("Adding device to whitelist Failed");
