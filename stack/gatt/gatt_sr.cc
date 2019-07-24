@@ -30,6 +30,7 @@
 #include "gatt_int.h"
 #include "l2c_api.h"
 #include "l2c_int.h"
+#include "btm_int.h"
 #define GATT_MTU_REQ_MIN_LEN 2
 
 using base::StringPrintf;
@@ -915,7 +916,7 @@ void gatts_process_write_req(tGATT_TCB& tcb, tGATT_SRV_LIST_ELEM& el,
           LOG(ERROR) << __func__<< "gatts_process_write_req:uuid val:" << p_attr->uuid.uu.uuid16 << ":" << p_attr->uuid.uu.uuid32;
 
       //If characteristic is Alert level then add device to whitelist as part of yardhold usecase
-      if ((p_attr) && (p_attr->uuid.len == 0x02) && (p_attr->uuid.uu.uuid16 == 0x2A06))
+      if ((btm_sec_is_a_bonded_dev(tcb.peer_bda)) && (p_attr) && (p_attr->uuid.len == 0x02) && (p_attr->uuid.uu.uuid16 == 0x2A06))
       {
             btif_dm_store_yardhold_device(tcb.peer_bda);
             btif_dm_add_device_whitelist(tcb.peer_bda);
