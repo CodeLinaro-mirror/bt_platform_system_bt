@@ -32,12 +32,19 @@
 #include "l2c_int.h"
 #include "btm_int.h"
 #define GATT_MTU_REQ_MIN_LEN 2
+#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
+#define LPM_CONFIG_WAKE_SOURCE_BLE_SCAN       0x01
+#define LPM_CONFIG_WAKE_SOURCE_BLE_ADVERT     0x02
+#define LPM_CONFIG_WAKE_SOURCE_FMP_TARGET     0x20
+#define LPM_CONFIG_WAKE_SOURCE_PXP_REPORTER   0x40
+#endif
 
 using base::StringPrintf;
 #if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
  extern tGATT_ATTR* find_attr_by_handle(tGATT_SVC_DB* p_db, uint16_t handle);
 extern void btif_dm_store_yardhold_device(const RawAddress& bdaddr);
 extern void btif_dm_add_device_whitelist(const RawAddress& bdaddr);
+extern void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringFlags, uint8_t* wakeSources, uint16_t* delay_to_sleep);
 #endif
 /*******************************************************************************
  *
@@ -865,6 +872,11 @@ void gatts_process_write_req(tGATT_TCB& tcb, tGATT_SRV_LIST_ELEM& el,
   tGATT_STATUS status;
   uint8_t sec_flag, key_size, *p = p_data;
   uint16_t conn_id;
+  /* Configuration paramters */
+  uint8_t           wake_mode;
+  uint8_t           wakeupFilteringFlags;
+  uint8_t           wakeSources;
+  uint16_t          delay_to_sleep;
 
   memset(&sr_data, 0, sizeof(tGATTS_DATA));
 
@@ -916,7 +928,11 @@ void gatts_process_write_req(tGATT_TCB& tcb, tGATT_SRV_LIST_ELEM& el,
           LOG(ERROR) << __func__<< "gatts_process_write_req:uuid val:" << p_attr->uuid.uu.uuid16 << ":" << p_attr->uuid.uu.uuid32;
 
       //If characteristic is Alert level then add device to whitelist as part of yardhold usecase
-      if ((btm_sec_is_a_bonded_dev(tcb.peer_bda)) && (p_attr) && (p_attr->uuid.len == 0x02) && (p_attr->uuid.uu.uuid16 == 0x2A06))
+      btif_lpm_config_params(&wake_mode, &wakeupFilteringFlags, &wakeSources, &delay_to_sleep);
+      if (((wakeSources & LPM_CONFIG_WAKE_SOURCE_PXP_REPORTER) || (wakeSources & LPM_CONFIG_WAKE_SOURCE_FMP_TARGET)) &&
+          ((wakeSources & LPM_CONFIG_WAKE_SOURCE_BLE_ADVERT) || (wakeSources & LPM_CONFIG_WAKE_SOURCE_BLE_SCAN)) &&
+          (btm_sec_is_a_bonded_dev(tcb.peer_bda)) &&
+          (p_attr) && (p_attr->uuid.len == 0x02) && (p_attr->uuid.uu.uuid16 == 0x2A06))
       {
             btif_dm_store_yardhold_device(tcb.peer_bda);
             btif_dm_add_device_whitelist(tcb.peer_bda);

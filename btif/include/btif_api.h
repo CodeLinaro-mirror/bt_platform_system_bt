@@ -454,6 +454,39 @@ void btif_debug_bond_event_dump(int fd);
 **
 *******************************************************************************/
 bt_status_t btif_dm_lpm_sleep_ind(bool isSleep);
+
+/*******************************************************************************
+**
+** Function         btif_dm_remove_device_whitelist
+**
+** Description     Remove device from LPM whitelist
+**
+** Returns          void
+**
+*******************************************************************************/
+void btif_dm_remove_device_whitelist(const RawAddress& bdaddr);
+
+/*******************************************************************************
+**
+** Function         btif_dm_add_device_whitelist
+**
+** Description     Add device to LPM whitelist
+**
+** Returns          void
+**
+*******************************************************************************/
+void btif_dm_add_device_whitelist(const RawAddress& bdaddr);
+
+/*******************************************************************************
+**
+** Function         btif_lpm_config_params
+**
+** Description     Get LPM config parameters
+**
+** Returns          void
+**
+*******************************************************************************/
+void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringFlags, uint8_t* wakeSources, uint16_t* delay_to_sleep);
 #endif
 
 #if (defined READ_RSSI_ENABLED && READ_RSSI_ENABLED == TRUE)

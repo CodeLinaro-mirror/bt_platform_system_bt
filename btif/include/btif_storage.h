@@ -29,6 +29,7 @@
  ******************************************************************************/
 #define CONFIG_DEVICE_TYPE_YARDHOLD "YardholdDevice"
 #define CONFIG_DEVICE_TYPE_WHITELIST "WhitelistedDevice"
+#define CONFIG_DEVICE_TYPE_RPA_WHITELIST "RPAWhitelistedDevice"
 
 #define BTIF_STORAGE_FILL_PROPERTY(p_prop, t, l, p_v) \
   do {                                                \

@@ -831,6 +831,11 @@ bt_status_t btif_storage_add_bonded_device(RawAddress* remote_bd_addr,
   ret &= btif_config_set_int(bdstr, "PinLength", (int)pin_length);
   ret &= btif_config_set_bin(bdstr, "LinkKey", link_key, sizeof(LINK_KEY));
 
+#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
+  if(btif_config_exist(bdstr, CONFIG_DEVICE_TYPE_WHITELIST))
+      btif_dm_remove_device_whitelist(*remote_bd_addr);
+#endif
+
   if (is_restricted_mode()) {
     BTIF_TRACE_WARNING("%s: '%s' pairing will be removed if unrestricted",
                        __func__, bdstr);
@@ -887,6 +892,7 @@ bt_status_t btif_storage_remove_bonded_device(
     ret &= btif_config_remove(bdstr, "PinLength");
   if (btif_config_exist(bdstr, "LinkKey"))
     ret &= btif_config_remove(bdstr, "LinkKey");
+
   /* write bonded info immediately */
   btif_config_flush();
   return ret ? BT_STATUS_SUCCESS : BT_STATUS_FAIL;
@@ -1196,6 +1202,10 @@ bt_status_t btif_storage_add_ble_bonding_key(RawAddress* remote_bd_addr,
       break;
     case BTIF_DM_LE_KEY_PID:
       name = "LE_KEY_PID";
+#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
+      if(btif_config_exist(remote_bd_addr->ToString().c_str(), CONFIG_DEVICE_TYPE_WHITELIST))
+        btif_dm_remove_device_whitelist(*remote_bd_addr);
+#endif
       break;
     case BTIF_DM_LE_KEY_PCSRK:
       name = "LE_KEY_PCSRK";
@@ -1603,6 +1613,7 @@ bt_status_t btif_storage_remove_hid_info(RawAddress* remote_bd_addr) {
   btif_config_remove(bdstr, "HidSSRMinTimeout");
   btif_config_remove(bdstr, "HidDescriptor");
   btif_config_save();
+
   return BT_STATUS_SUCCESS;
 }
 

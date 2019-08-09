@@ -270,10 +270,6 @@ static void btif_stats_add_bond_event(const RawAddress& bd_addr,
 #define LPM_CONFIG_WAKE_SOURCE_BLE_SCAN       0x01
 #define LPM_CONFIG_WAKE_SOURCE_BLE_ADVERT     0x02
 #define LPM_CONFIG_WAKE_SOURCE_PAGE_SCAN      0x04
-#define LPM_CONFIG_WAKE_SOURCE_HID_HOST       0x08
-#define LPM_CONFIG_WAKE_SOURCE_HOGP_HOST      0x10
-#define LPM_CONFIG_WAKE_SOURCE_FMP_TARGET     0x20
-#define LPM_CONFIG_WAKE_SOURCE_PXP_REPORTER   0x40
 
 #define LPM_LOCAL_ADDR_PUBLIC                 0x00
 #define LPM_LOCAL_ADDR_STATIC_RANDOM          0x01
@@ -282,12 +278,9 @@ static void btif_stats_add_bond_event(const RawAddress& bd_addr,
 static void btif_enable_lpm_wakeup(bool enable);
 static void btif_config_lpm(void);
 static void btif_dm_lpm_set_page_scan_params(void);
-static void btif_dm_remove_device_whitelist(const RawAddress& bdaddr);
 static void btif_dm_lpm_set_ble_scan_params(void);
-static void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringFlags, uint8_t* wakeSources, uint16_t* delay_to_sleep);
 static void btif_dm_lpm_set_ble_conn_params(void);
 static void btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable(void);
-void btif_dm_add_device_whitelist(const RawAddress& bdaddr);
 
 typedef struct {
   RawAddress bd_addr;
@@ -299,6 +292,7 @@ btif_yardhold_dev_t btif_yardhold_dev;
 
 btif_bonded_devices_t lpm_bonded_devices;
 RawAddress current_lpm_device;
+RawAddress current_lpm_device_identity_address;
 uint32_t lpm_add_index = 0;
 #endif
 
@@ -1898,10 +1892,8 @@ static void btif_dm_upstreams_evt(uint16_t event, char* p_param) {
       btm_set_bond_type_dev(p_data->link_down.bd_addr, BOND_TYPE_UNKNOWN);
 
 #if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
-    if (check_cod_hid(&bd_addr))
-    {
-      btif_dm_remove_device_whitelist(bd_addr);
-    }
+      if(btif_config_exist(bd_addr.ToString().c_str(), CONFIG_DEVICE_TYPE_WHITELIST))
+        btif_dm_remove_device_whitelist(bd_addr);
 #endif
 
 /*special handling for HID devices */
@@ -2546,7 +2538,7 @@ void btif_config_lpm_vsc_cback(tBTM_VSC_CMPL *p_params)
 }
 
 
-static void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringFlags, uint8_t* wakeSources, uint16_t* delay_to_sleep)
+void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringFlags, uint8_t* wakeSources, uint16_t* delay_to_sleep)
 {
     char conf[64];
     const char* recv = stack_config_get_interface()->get_lpm_sleep_wake_configuration();
@@ -3359,6 +3351,11 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
             btif_yardhold_dev.bd_addr = current_lpm_device;
             btif_yardhold_dev.enableYardhold = TRUE;
           }
+        if ((current_lpm_device_identity_address != RawAddress::kEmpty) && (current_lpm_device_identity_address != current_lpm_device))
+        {
+          if(BT_STATUS_SUCCESS != btif_storage_contains_config_device_type(current_lpm_device_identity_address, CONFIG_DEVICE_TYPE_RPA_WHITELIST))
+            btif_storage_add_config_device_type(current_lpm_device_identity_address, CONFIG_DEVICE_TYPE_RPA_WHITELIST);
+        }
         ++lpm_add_index;
         btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
 	if(btif_yardhold_dev.enableYardhold == TRUE)
@@ -3422,14 +3419,31 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     BTIF_TRACE_EVENT("%s Device is :%s",__FUNCTION__, bdaddr.ToString().c_str());
     UINT8_TO_STREAM (pp, sub_code);
 
+    if (lpm_add_index >= lpm_bonded_devices.num_devices && btif_config_exist(bdaddr.ToString().c_str(), CONFIG_DEVICE_TYPE_WHITELIST))
+    {
+      BTIF_TRACE_DEBUG("Device is already in whitelist, skipping adding of device");
+      return;
+    }
+
     btif_dm_get_ble_peer_id_addr(bdaddr, id_addr);
+    current_lpm_device_identity_address = id_addr;
     /* Check if identity address is zero meaning public or static address
 	then we could just provide the storage address as it is.
 	Otherwise in case of RPA, provide the identity address to the controller */
     if ((id_addr != RawAddress::kEmpty) && (id_addr != bdaddr))
     {
       BTIF_TRACE_EVENT("%s Device is a RPA based", __FUNCTION__);
-      BDADDR_TO_STREAM(pp, id_addr);
+      if(!(btif_config_exist(id_addr.ToString().c_str(), CONFIG_DEVICE_TYPE_RPA_WHITELIST)))
+      {
+        BTIF_TRACE_DEBUG("Adding IA of device to whitelist");
+        BDADDR_TO_STREAM(pp, id_addr);
+      }
+      else
+      {
+        BTIF_TRACE_DEBUG("IA is already whitelisted, adding Whitelist flag to new RPA");
+        btif_storage_add_config_device_type(bdaddr, CONFIG_DEVICE_TYPE_WHITELIST);
+        return;
+      }
     }
     else
     {
@@ -3543,6 +3557,10 @@ static void btif_dm_remove_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
     if (status == HCI_SUCCESS)
     {
         --lpm_whitelist_dev_cnt;
+        if(btif_config_exist(current_lpm_device.ToString().c_str(), CONFIG_DEVICE_TYPE_WHITELIST))
+          btif_config_remove(current_lpm_device.ToString().c_str(), CONFIG_DEVICE_TYPE_WHITELIST);
+        if(BT_STATUS_SUCCESS == btif_storage_contains_config_device_type(current_lpm_device_identity_address, CONFIG_DEVICE_TYPE_RPA_WHITELIST))
+          btif_config_remove(current_lpm_device_identity_address.ToString().c_str(), CONFIG_DEVICE_TYPE_RPA_WHITELIST);
 	BTIF_TRACE_DEBUG("Removing device from whitelist is successful");
     }
     else
@@ -3573,7 +3591,9 @@ void btif_dm_remove_device_whitelist(const RawAddress& bdaddr)
     BTIF_TRACE_EVENT("%s Device is :%s",__FUNCTION__, bdaddr.ToString().c_str());
     UINT8_TO_STREAM (pp, sub_code);
 
+    current_lpm_device = bdaddr;
     btif_dm_get_ble_peer_id_addr(bdaddr, id_addr);
+    current_lpm_device_identity_address = id_addr;
     /* Check if identity address is zero meaning public or static address
 	then we could just provide the storage address as it is.
 	Otherwise in case of RPA, provide the identity address to the controller */

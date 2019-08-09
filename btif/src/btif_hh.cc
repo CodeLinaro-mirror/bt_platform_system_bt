@@ -94,6 +94,12 @@ typedef enum {
  *  Constants & Macros
  ******************************************************************************/
 #define BTIF_HH_SERVICES (BTA_HID_SERVICE_MASK)
+#if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
+#define LPM_CONFIG_WAKE_SOURCE_BLE_SCAN       0x01
+#define LPM_CONFIG_WAKE_SOURCE_PAGE_SCAN      0x04
+#define LPM_CONFIG_WAKE_SOURCE_HID_HOST       0x08
+#define LPM_CONFIG_WAKE_SOURCE_HOGP_HOST      0x10
+#endif
 
 /*******************************************************************************
  *  Local type definitions
@@ -150,6 +156,7 @@ extern void btif_dm_hh_open_failed(RawAddress* bdaddr);
 extern void btif_hd_service_registration();
 #if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
 extern void btif_dm_add_device_whitelist(const RawAddress& bdaddr);
+extern void btif_lpm_config_params(uint8_t* wake_mode, uint8_t* wakeupFilteringFlags, uint8_t* wakeSources, uint16_t* delay_to_sleep);
 #endif
 
 /*****************************************************************************
@@ -740,6 +747,11 @@ static void btif_hh_upstreams_evt(uint16_t event, char* p_param) {
   btif_hh_device_t* p_dev = NULL;
   int i;
   int len, tmplen;
+  /* Configuration paramters */
+  uint8_t           wake_mode;
+  uint8_t           wakeupFilteringFlags;
+  uint8_t           wakeSources;
+  uint16_t          delay_to_sleep;
 
   BTIF_TRACE_DEBUG("%s: event=%s dereg = %d", __func__, dump_hh_event(event),
                    btif_hh_cb.service_dereg_active);
@@ -811,7 +823,13 @@ static void btif_hh_upstreams_evt(uint16_t event, char* p_param) {
           BTA_HhClose(p_data->conn.handle);
         } else {
 #if (defined LPM_SLEEP_WAKEUP && LPM_SLEEP_WAKEUP == TRUE)
-          btif_dm_add_device_whitelist(p_data->conn.bda);
+          btif_lpm_config_params(&wake_mode, &wakeupFilteringFlags, &wakeSources, &delay_to_sleep);
+  #if (BTA_HH_LE_INCLUDED == TRUE)
+          if(((wakeSources & LPM_CONFIG_WAKE_SOURCE_HID_HOST) && (wakeSources & LPM_CONFIG_WAKE_SOURCE_PAGE_SCAN)) && !(p_data->conn.le_hid))
+            btif_dm_add_device_whitelist(p_data->conn.bda);
+          else if(((wakeSources & LPM_CONFIG_WAKE_SOURCE_HOGP_HOST) && (wakeSources & LPM_CONFIG_WAKE_SOURCE_BLE_SCAN)) && p_data->conn.le_hid)
+            btif_dm_add_device_whitelist(p_data->conn.bda);
+  #endif
 #endif
           BTIF_TRACE_WARNING(
               "BTA_HH_OPEN_EVT: Found device...Getting dscp info for handle "
