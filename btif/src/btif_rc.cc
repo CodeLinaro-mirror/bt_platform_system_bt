@@ -404,7 +404,7 @@ static bool absolute_volume_disabled(void);
 static rc_cb_t btif_rc_cb;
 static btrc_callbacks_t* bt_rc_callbacks = NULL;
 static btrc_ctrl_callbacks_t* bt_rc_ctrl_callbacks = NULL;
-static int btif_max_rc_clients = 1;
+static int btif_max_rc_clients = 2;
 
 /*****************************************************************************
  *  Static functions

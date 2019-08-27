@@ -169,7 +169,7 @@ static btif_av_cb_t btif_av_cb[BTIF_AV_NUM_CB] = {
 static alarm_t* av_open_on_rc_timer = NULL;
 static btif_sm_event_t idle_rc_event;
 static tBTA_AV idle_rc_data;
-int btif_max_av_clients = 1;
+int btif_max_av_clients = BTIF_AV_NUM_CB;
 static bool enable_multicast = false;
 static bool is_multicast_supported = false;
 static bool multicast_disabled = false;
@@ -818,17 +818,15 @@ static bool btif_av_state_idle_handler(btif_sm_event_t event, void* p_data, int 
               btif_av_cb[i].current_playing = FALSE;
             }
           }
-          if (btif_av_is_playing())
+          if ((btif_av_cb[index].peer_sep == AVDT_TSEP_SNK) && btif_av_is_playing())
           {
               BTIF_TRACE_DEBUG("Trigger Dual A2dp Handoff on %d", index);
               btif_av_trigger_dual_handoff(TRUE, btif_av_cb[index].peer_bda.address);
           }
         }
-
         if (btif_av_cb[index].peer_sep == AVDT_TSEP_SNK) {
           /* if queued PLAY command,  send it now */
-          btif_rc_check_handle_pending_play(p_bta_data->open.bd_addr,
-                   (p_bta_data->open.status == BTA_AV_SUCCESS));
+          btif_rc_check_handle_pending_play(p_bta_data->open.bd_addr,true);
         } else if (btif_av_cb[index].peer_sep == AVDT_TSEP_SRC) {
           /* if queued PLAY command,  send it now */
           btif_rc_check_handle_pending_play(p_bta_data->open.bd_addr, false);
@@ -999,15 +997,15 @@ static bool btif_av_state_opening_handler(btif_sm_event_t event, void* p_data,
           /* In A2dp Multicast, stack will take care of starting
            * the stream on newly connected A2dp device. If Handoff
            * is supported, trigger Handoff here. */
-          if (btif_av_is_playing()) {
+          if ((btif_av_cb[index].peer_sep == AVDT_TSEP_SNK) && btif_av_is_playing()) {
             BTIF_TRACE_DEBUG("Trigger Dual A2dp Handoff on %d", index);
             btif_av_trigger_dual_handoff(true, btif_av_cb[index].peer_bda);
           }
         }
-        if (btif_av_cb[index].peer_sep == AVDT_TSEP_SNK)
+        if (btif_av_cb[index].peer_sep == AVDT_TSEP_SNK){
           /* if queued PLAY command,  send it now */
-          btif_rc_check_handle_pending_play(p_bta_data->open.bd_addr,
-                      (p_bta_data->open.status == BTA_AV_SUCCESS));
+          btif_rc_check_handle_pending_play(p_bta_data->open.bd_addr,true);
+        }
         else if (btif_av_cb[index].peer_sep == AVDT_TSEP_SRC) {
           /* if queued PLAY command,  send it now */
           btif_rc_check_handle_pending_play(p_bta_data->open.bd_addr, false);
@@ -2472,7 +2470,7 @@ static void btif_av_handle_event(uint16_t event, char* p_param) {
     case BTA_AV_VENDOR_CMD_EVT:
     case BTA_AV_META_MSG_EVT:
     case BTA_AV_RC_FEAT_EVT:
-      index = 0;
+      index = btif_av_get_latest_device_idx_to_start();
       BTIF_TRACE_EVENT("RC events: on index = %d", index);
       break;
     case BTIF_AV_SETUP_CODEC_REQ_EVT:
