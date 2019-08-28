@@ -573,25 +573,26 @@ static bool supports_ble_periodic_advertising(void) {
   return HCI_LE_PERIODIC_ADVERTISING_SUPPORTED(features_ble.as_array);
 }
 
+/* Reducing 1 byte from acl_data_size/acl_packet_size as an extra 1 byte will be added for the packet type during USB write in HIDL which makes the packet size go beyond 1028 (max packet size) causing write failure */
 static uint16_t get_acl_data_size_classic(void) {
   CHECK(readable);
-  return acl_data_size_classic;
+  return acl_data_size_classic - 1;
 }
 
 static uint16_t get_acl_data_size_ble(void) {
   CHECK(readable);
   CHECK(ble_supported);
-  return acl_data_size_ble;
+  return acl_data_size_ble - 1;
 }
 
 static uint16_t get_acl_packet_size_classic(void) {
   CHECK(readable);
-  return acl_data_size_classic + HCI_DATA_PREAMBLE_SIZE;
+  return acl_data_size_classic + HCI_DATA_PREAMBLE_SIZE - 1;
 }
 
 static uint16_t get_acl_packet_size_ble(void) {
   CHECK(readable);
-  return acl_data_size_ble + HCI_DATA_PREAMBLE_SIZE;
+  return acl_data_size_ble + HCI_DATA_PREAMBLE_SIZE - 1;
 }
 
 static uint16_t get_ble_suggested_default_data_length(void) {
