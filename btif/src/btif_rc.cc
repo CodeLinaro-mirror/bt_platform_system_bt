@@ -404,7 +404,7 @@ static bool absolute_volume_disabled(void);
 static rc_cb_t btif_rc_cb;
 static btrc_callbacks_t* bt_rc_callbacks = NULL;
 static btrc_ctrl_callbacks_t* bt_rc_ctrl_callbacks = NULL;
-static int btif_max_rc_clients = 2;
+static int btif_max_rc_clients = 1;
 
 /*****************************************************************************
  *  Static functions
@@ -420,6 +420,7 @@ extern bool btif_av_is_split_a2dp_enabled();
 extern int btif_av_idx_by_bdaddr(RawAddress *bd_addr);
 extern bool btif_av_check_flag_remote_suspend(int index);
 extern bt_status_t btif_hf_check_if_sco_connected();
+extern bt_status_t btif_hf_client_check_if_sco_connected();
 extern void btif_av_update_current_playing_device(int index);
 extern fixed_queue_t* btu_general_alarm_queue;
 
@@ -2280,6 +2281,8 @@ static bt_status_t init_ctrl(btrc_ctrl_callbacks_t* callbacks) {
     osi_free(btif_rc_cb.rc_multi_cb);
     btif_rc_cb.rc_multi_cb = NULL;
   }
+
+  BTIF_TRACE_EVENT("%s: btif_max_rc_clients = %d", __func__, btif_max_rc_clients);
 
   btif_rc_cb.rc_multi_cb = (btif_rc_device_cb_t *)
                  osi_malloc(btif_max_rc_clients * sizeof(btif_rc_device_cb_t));
@@ -4382,7 +4385,6 @@ static void handle_notification_response(tBTA_AV_META_MSG* pmeta_msg,
          * if the play state is playing.
          */
         if (p_rsp->param.play_status == AVRC_PLAYSTATE_PLAYING) {
-          btif_sink_ho_through_avrcp_pback_status(rc_addr);
           rc_start_play_status_timer(p_dev);
           get_element_attribute_cmd(AVRC_MAX_NUM_MEDIA_ATTR_ID, attr_list,
                                     p_dev);

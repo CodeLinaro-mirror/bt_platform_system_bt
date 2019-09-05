@@ -58,6 +58,9 @@ tA2DP_CHANNEL_COUNT btif_a2dp_sink_get_channel_count(void);
 // |p_codec_info| contains the new codec information.
 void btif_a2dp_sink_update_decoder(const uint8_t* p_codec_info);
 
+// Clear the audio track for the A2DP Sink module.
+void btif_a2dp_sink_clear_track(void);
+
 // Process 'idle' request from the BTIF state machine during initialization.
 void btif_a2dp_sink_on_idle(void);
 

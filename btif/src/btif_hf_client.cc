@@ -52,6 +52,7 @@
 
 #include "bt_target.h"
 #include "bt_utils.h"
+#include "btif_av.h"
 #include "bta_hf_client_api.h"
 #include "btif_common.h"
 #include "btif_profile_queue.h"
@@ -95,6 +96,7 @@ typedef struct {
   uint16_t handle;                       // Handle obtained frm the BTA
   RawAddress peer_bda;                   // Device corresponding to handle
   bthf_client_connection_state_t state;  // State of current connection
+  bthf_client_audio_state_t audio_state; // Audio State of current connection
   tBTA_HF_CLIENT_PEER_FEAT peer_feat;    // HF features
   tBTA_HF_CLIENT_CHLD_FEAT chld_feat;    // AT+CHLD=<> command features
 } btif_hf_client_cb_t;
@@ -111,6 +113,8 @@ typedef struct {
 btif_hf_client_cb_t* btif_hf_client_get_cb_by_handle(uint16_t handle);
 btif_hf_client_cb_t* btif_hf_client_get_cb_by_bda(const RawAddress& addr);
 bool is_connected(const btif_hf_client_cb_t* cb);
+
+extern void btif_av_trigger_suspend();
 
 /*******************************************************************************
  *  Static variables
@@ -841,6 +845,35 @@ static void process_ind_evt(tBTA_HF_CLIENT_IND* ind) {
   }
 }
 
+
+/*******************************************************************************
+ *
+ * Function         btif_hf_client_check_if_sco_connected
+ *
+ * Description      Returns BT_STATUS_SUCCESS if SCO is up for any HF
+ *
+ * Returns          bt_status_t
+ *
+ ******************************************************************************/
+bt_status_t btif_hf_client_check_if_sco_connected() {
+  if (bt_hf_client_callbacks == NULL) {
+    BTIF_TRACE_WARNING("%s(): BTIF HF Client not initialized. ", __func__);
+    return BT_STATUS_NOT_READY;
+  } else {
+    for (int i = 0; i < HF_CLIENT_MAX_DEVICES; i++) {
+      if ((btif_hf_client_cb_arr.cb[i].audio_state == BTHF_CLIENT_AUDIO_STATE_CONNECTED) ||
+          (btif_hf_client_cb_arr.cb[i].audio_state == BTHF_CLIENT_AUDIO_STATE_CONNECTED_MSBC)) {
+        BTIF_TRACE_EVENT("%s(): HF Client, SCO connected for idx = %d",
+                         __func__, i);
+        return BT_STATUS_SUCCESS;
+      }
+    }
+    BTIF_TRACE_WARNING("%s(): HF Client, No SCO connection up", __func__);
+    return BT_STATUS_NOT_READY;
+  }
+}
+
+
 /*******************************************************************************
  *
  * Function         btif_hf_client_upstreams_evt
@@ -915,6 +948,7 @@ static void btif_hf_client_upstreams_evt(uint16_t event, char* p_param) {
 
     case BTA_HF_CLIENT_CLOSE_EVT:
       cb->state = BTHF_CLIENT_CONNECTION_STATE_DISCONNECTED;
+      cb->audio_state = BTHF_CLIENT_AUDIO_STATE_DISCONNECTED;
       HAL_CBACK(bt_hf_client_callbacks, connection_state_cb, &cb->peer_bda,
                 cb->state, 0, 0);
       cb->peer_bda = RawAddress::kAny;
@@ -1010,20 +1044,28 @@ static void btif_hf_client_upstreams_evt(uint16_t event, char* p_param) {
       break;
 
     case BTA_HF_CLIENT_AUDIO_OPEN_EVT:
+      cb->audio_state = BTHF_CLIENT_AUDIO_STATE_CONNECTED;
       HAL_CBACK(bt_hf_client_callbacks, audio_state_cb, &cb->peer_bda,
                 BTHF_CLIENT_AUDIO_STATE_CONNECTED);
       break;
 
     case BTA_HF_CLIENT_AUDIO_MSBC_OPEN_EVT:
+      cb->audio_state = BTHF_CLIENT_AUDIO_STATE_CONNECTED_MSBC;
       HAL_CBACK(bt_hf_client_callbacks, audio_state_cb, &cb->peer_bda,
                 BTHF_CLIENT_AUDIO_STATE_CONNECTED_MSBC);
       break;
 
     case BTA_HF_CLIENT_AUDIO_CLOSE_EVT:
+      cb->audio_state = BTHF_CLIENT_AUDIO_STATE_DISCONNECTED;
       HAL_CBACK(bt_hf_client_callbacks, audio_state_cb, &cb->peer_bda,
                 BTHF_CLIENT_AUDIO_STATE_DISCONNECTED);
       break;
     case BTA_HF_CLIENT_RING_INDICATION:
+      /* Suspend A2DP Streaming */
+      if (btif_av_is_playing()) {
+        BTIF_TRACE_DEBUG("%s: Suspend A2DP Stream", __func__);
+        btif_av_trigger_suspend();
+      }
       HAL_CBACK(bt_hf_client_callbacks, ring_indication_cb, &cb->peer_bda);
       break;
 #if (BTM_SCO_HCI_INCLUDED == TRUE )

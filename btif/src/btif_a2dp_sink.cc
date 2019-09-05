@@ -266,6 +266,15 @@ void btif_a2dp_sink_update_decoder(const uint8_t* p_codec_info) {
   fixed_queue_enqueue(btif_a2dp_sink_cb.cmd_msg_queue, p_buf);
 }
 
+void btif_a2dp_sink_clear_track(void) {
+  if (btif_a2dp_sink_cb.audio_track == NULL)
+    return;
+
+  BT_HDR* p_buf = reinterpret_cast<BT_HDR*>(osi_malloc(sizeof(BT_HDR)));
+  p_buf->event = BTIF_MEDIA_SINK_CLEAR_TRACK;
+  fixed_queue_enqueue(btif_a2dp_sink_cb.cmd_msg_queue, p_buf);
+}
+
 void btif_a2dp_sink_on_idle(void) {
   if (btif_a2dp_sink_state == BTIF_A2DP_SINK_STATE_OFF) return;
 

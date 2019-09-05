@@ -108,7 +108,7 @@ typedef enum {
 #define BTIF_AV_DEFAULT_SINK_LATENCY 0
 #define BTIF_AV_DEFAULT_MULTICAST_SINK_LATENCY 200
 
-#define QUICK_SINK_SHO_IND_PKT_CNT 165 /* when previous streaming device starts playing within 3 sec*/
+#define QUICK_SINK_SHO_IND_PKT_CNT 265 /* when previous streaming device starts playing within 5 sec*/
 #define MAX_ALLOWED_SINK_CONNECTIONS 2 /* Max Sink connections are restricted to 2 */
 
 /* Param id for bitrate and bits per sample */
@@ -169,7 +169,7 @@ static btif_av_cb_t btif_av_cb[BTIF_AV_NUM_CB] = {
 static alarm_t* av_open_on_rc_timer = NULL;
 static btif_sm_event_t idle_rc_event;
 static tBTA_AV idle_rc_data;
-int btif_max_av_clients = BTIF_AV_NUM_CB;
+int btif_max_av_clients = 1;
 static bool enable_multicast = false;
 static bool is_multicast_supported = false;
 static bool multicast_disabled = false;
@@ -260,6 +260,7 @@ extern void btif_rc_send_pause_command(RawAddress bda);
 extern uint16_t btif_dm_get_br_edr_links();
 extern uint16_t btif_dm_get_le_links();
 extern uint16_t btif_hf_is_call_vr_idle();
+extern bt_status_t btif_hf_client_check_if_sco_connected();
 extern void btif_a2dp_on_idle(int index);
 extern fixed_queue_t* btu_general_alarm_queue;
 extern void btif_media_send_reset_vendor_state();
@@ -808,23 +809,23 @@ static bool btif_av_state_idle_handler(btif_sm_event_t event, void* p_data, int 
          */
         btif_av_update_multicast_state(index);
 
-        btif_av_cb[index].current_playing = TRUE;
-        if (enable_multicast == FALSE)
-        {
-          for (i = 0; i < btif_max_av_clients; i++)
+        if (btif_av_cb[index].peer_sep == AVDT_TSEP_SNK) {
+            btif_av_cb[index].current_playing = TRUE;
+          if (enable_multicast == FALSE)
           {
-            if (i != index)
+            for (i = 0; i < btif_max_av_clients; i++)
             {
-              btif_av_cb[i].current_playing = FALSE;
+              if (i != index)
+              {
+                btif_av_cb[i].current_playing = FALSE;
+              }
             }
-          }
-          if ((btif_av_cb[index].peer_sep == AVDT_TSEP_SNK) && btif_av_is_playing())
-          {
+            if (btif_av_is_playing())
+            {
               BTIF_TRACE_DEBUG("Trigger Dual A2dp Handoff on %d", index);
               btif_av_trigger_dual_handoff(TRUE, btif_av_cb[index].peer_bda.address);
+            }
           }
-        }
-        if (btif_av_cb[index].peer_sep == AVDT_TSEP_SNK) {
           /* if queued PLAY command,  send it now */
           btif_rc_check_handle_pending_play(p_bta_data->open.bd_addr,true);
         } else if (btif_av_cb[index].peer_sep == AVDT_TSEP_SRC) {
@@ -986,23 +987,23 @@ static bool btif_av_state_opening_handler(btif_sm_event_t event, void* p_data,
          */
         btif_av_update_multicast_state(index);
 
-        /*This device should be now ready for all next playbacks*/
-        btif_av_cb[index].current_playing = true;
-        if (enable_multicast == false) {
-          for (i = 0; i < btif_max_av_clients; i++)
-            /* Other device is not current playing */
-            if (i != index)
-              btif_av_cb[i].current_playing = false;
-
-          /* In A2dp Multicast, stack will take care of starting
-           * the stream on newly connected A2dp device. If Handoff
-           * is supported, trigger Handoff here. */
-          if ((btif_av_cb[index].peer_sep == AVDT_TSEP_SNK) && btif_av_is_playing()) {
-            BTIF_TRACE_DEBUG("Trigger Dual A2dp Handoff on %d", index);
-            btif_av_trigger_dual_handoff(true, btif_av_cb[index].peer_bda);
-          }
-        }
         if (btif_av_cb[index].peer_sep == AVDT_TSEP_SNK){
+          /*This device should be now ready for all next playbacks*/
+          btif_av_cb[index].current_playing = true;
+          if (enable_multicast == false) {
+            for (i = 0; i < btif_max_av_clients; i++)
+              /* Other device is not current playing */
+              if (i != index)
+                btif_av_cb[i].current_playing = false;
+
+            /* In A2dp Multicast, stack will take care of starting
+             * the stream on newly connected A2dp device. If Handoff
+             * is supported, trigger Handoff here. */
+            if (btif_av_is_playing()) {
+              BTIF_TRACE_DEBUG("Trigger Dual A2dp Handoff on %d", index);
+              btif_av_trigger_dual_handoff(true, btif_av_cb[index].peer_bda);
+            }
+          }
           /* if queued PLAY command,  send it now */
           btif_rc_check_handle_pending_play(p_bta_data->open.bd_addr,true);
         }
@@ -1352,7 +1353,8 @@ static bool btif_av_state_opened_handler(btif_sm_event_t event, void* p_data,
 
       /* if remote tries to start a2dp when call is in progress, suspend it right away */
       if ((!(btif_av_cb[index].flags & BTIF_AV_FLAG_PENDING_START)) &&
-            (!btif_hf_is_call_vr_idle())) {
+            ((!btif_hf_is_call_vr_idle()) ||
+            (btif_hf_client_check_if_sco_connected() == BT_STATUS_SUCCESS))) {
         BTIF_TRACE_EVENT("%s: trigger suspend as call is in progress!!", __func__);
         btif_av_cb[index].flags &= ~BTIF_AV_FLAG_PENDING_START;
         btif_av_cb[index].remote_started = true;
@@ -2165,6 +2167,8 @@ static void btif_av_handle_event(uint16_t event, char* p_param) {
   uint8_t role;
   int uuid;
 
+  BTIF_TRACE_IMP("%s: event: %s", __func__, dump_av_sm_event_name((btif_av_sm_event_t)event));
+
   switch (event) {
     case BTIF_AV_INIT_REQ_EVT:
       BTIF_TRACE_DEBUG("%s: BTIF_AV_INIT_REQ_EVT", __func__);
@@ -2470,7 +2474,7 @@ static void btif_av_handle_event(uint16_t event, char* p_param) {
     case BTA_AV_VENDOR_CMD_EVT:
     case BTA_AV_META_MSG_EVT:
     case BTA_AV_RC_FEAT_EVT:
-      index = btif_av_get_latest_device_idx_to_start();
+      index = HANDLE_TO_INDEX(p_bta_data->meta_msg.rc_handle);
       BTIF_TRACE_EVENT("RC events: on index = %d", index);
       break;
     case BTIF_AV_SETUP_CODEC_REQ_EVT:
@@ -2846,17 +2850,17 @@ static void bte_av_sink_media_callback(tBTA_AV_EVT event,
         BTIF_TRACE_DEBUG("%s: index = %d, packets in sink queue %d", __func__, index, queue_len);
       }
       /* After Soft-Handoff is completed if previous streaming device again starts streaming
-       * within 3 sec (i.e. even before AVDTP SUSPEND was sent from it) and if its also delaying
+       * within 5 sec (i.e. even before AVDTP SUSPEND was sent from it) and if its also delaying
        * EVENT_PLAYBACK_STATUS_CHANGED by 3sec like AVDTP SUSPEND then this quick SHO will be
-       * allowed to go through after 3 sec. If EVENT_PLAYBACK_STATUS_CHANGED
-       * for "PLAYING" is immediatly sent from previous device (within 3 sec), SHO will take place
+       * allowed to go through after 5 sec. If EVENT_PLAYBACK_STATUS_CHANGED
+       * for "PLAYING" is immediatly sent from previous device (within 5 sec), SHO will take place
        * from avrcp play status changed command in btif_sink_ho_through_avrcp_pback_status().
        *
        */
       if (index != cur_index && !btif_av_cb[index].is_device_playing) {
         other_device_media_packet_count++;
-        /* Assuming every packet is received in 20ms of time, approx 150 media packets will be
-         * received in 3sec time interval. If packets are still received after 3 sec then probably
+        /* Assuming every packet is received in 20ms of time, approx 250 media packets will be
+         * received in 5sec time interval. If packets are still received after 5 sec then probably
          * previous streaming device has started streaming again and SHO should occur */
         if (other_device_media_packet_count == QUICK_SINK_SHO_IND_PKT_CNT) {
           BTIF_TRACE_DEBUG("%s: QUICK SHO Case. pkt_cnt = %d", __func__,
@@ -2869,12 +2873,8 @@ static void bte_av_sink_media_callback(tBTA_AV_EVT event,
       break;
     }
     case BTA_AV_SINK_MEDIA_CFG_EVT: {
-      if (btif_is_a2dp_sink_handoff_required(index) && index < btif_max_av_clients)
-        btif_initiate_sink_handoff(index, false);
       btif_av_sink_config_req_t config_req;
 
-      /* send a command to BT Media Task */
-      btif_a2dp_sink_update_decoder((uint8_t*)(p_data->avk_config.codec_info));
       /* Switch to BTIF context */
       config_req.sample_rate =
           A2DP_GetTrackSampleRate(p_data->avk_config.codec_info);
@@ -2928,6 +2928,7 @@ bt_status_t btif_av_init(int service_id) {
         break;
       case BTA_A2DP_SINK_SERVICE_ID:
         btif_max_av_clients = btif_get_max_allowable_sink_connections();
+        BTIF_TRACE_DEBUG("%s: btif_max_av_clients: %d", __func__, btif_max_av_clients);
         if (!btif_a2dp_sink_startup())
           return BT_STATUS_FAIL;  // Already running
         break;
@@ -4583,7 +4584,7 @@ void btif_av_reinit_audio_interface() {
 *******************************************************************************/
 bool btif_device_in_sink_role() {
     char a2dp_role[6] = "false";
-    osi_property_get("persist.vendor.service.bt.a2dp.sink", a2dp_role, "false");
+    osi_property_get("persist.service.bt.a2dp.sink", a2dp_role, "false");
     if (!strncmp("true", a2dp_role, 4))
         return true;
     return false;
@@ -4631,6 +4632,7 @@ void btif_initiate_sink_handoff(int idx, bool audio_state_changed) {
   if (audio_state_changed) {
       BTIF_TRACE_DEBUG("%s, updating decoder on SHO through audio state change", __func__);
       uint8_t* a2dp_codec_config = bta_av_co_get_peer_codec_info(btif_av_cb[idx].bta_handle);
+      btif_a2dp_sink_clear_track();
       btif_a2dp_sink_update_decoder(a2dp_codec_config);
   }
 }
