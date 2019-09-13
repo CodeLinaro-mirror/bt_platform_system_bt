@@ -2965,6 +2965,13 @@ static void btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable(void)
   {
     BTIF_TRACE_DEBUG("lpm_bonded_devices->num_devices %d", lpm_bonded_devices.num_devices);
     BTIF_TRACE_DEBUG("%s: lpm_add_index %x: invoking lpm add whitelist", __FUNCTION__, lpm_add_index);
+    RawAddress bdaddr = lpm_bonded_devices.devices[lpm_add_index];
+    RawAddress id_addr = RawAddress::kEmpty;
+    btif_in_fetch_ble_peer_id_addr(bdaddr, id_addr);
+    if(BT_STATUS_SUCCESS == btif_storage_contains_config_device_type(id_addr, CONFIG_DEVICE_TYPE_RPA_WHITELIST))
+    {
+          btif_config_remove(id_addr.ToString().c_str(), CONFIG_DEVICE_TYPE_RPA_WHITELIST);
+    }
     btif_dm_add_device_whitelist(lpm_bonded_devices.devices[lpm_add_index]);
   }
   else
