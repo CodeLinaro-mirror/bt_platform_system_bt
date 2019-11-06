@@ -3351,21 +3351,25 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
         int dev_type;
         ++lpm_whitelist_dev_cnt;
         BTIF_TRACE_DEBUG("Adding device to whitelist is successful");
+        //add device type whitelist for the device in bt_config.conf
         if(BT_STATUS_SUCCESS != btif_storage_contains_config_device_type(current_lpm_device, CONFIG_DEVICE_TYPE_WHITELIST))
           btif_storage_add_config_device_type(current_lpm_device, CONFIG_DEVICE_TYPE_WHITELIST);
+        //if device type is yardhold in bt_config.conf for the device, set yardhold flag to true
         if(BT_STATUS_SUCCESS == btif_storage_contains_config_device_type(current_lpm_device, CONFIG_DEVICE_TYPE_YARDHOLD))
           {
             btif_yardhold_dev.bd_addr = current_lpm_device;
             btif_yardhold_dev.enableYardhold = TRUE;
           }
+        //check if the IA of the device is not the same as the advertised address to confirm it is a RPA device
         if ((current_lpm_device_identity_address != RawAddress::kEmpty) && (current_lpm_device_identity_address != current_lpm_device))
         {
+          //add device type as RPA whitelist for the device in bt_config.conf
           if(BT_STATUS_SUCCESS != btif_storage_contains_config_device_type(current_lpm_device_identity_address, CONFIG_DEVICE_TYPE_RPA_WHITELIST))
             btif_storage_add_config_device_type(current_lpm_device_identity_address, CONFIG_DEVICE_TYPE_RPA_WHITELIST);
         }
         ++lpm_add_index;
-        btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
-	if(btif_yardhold_dev.enableYardhold == TRUE)
+  //check if the device being added currently is a yardhold device and set the adv_params
+	if(current_lpm_device == btif_yardhold_dev.bd_addr && btif_yardhold_dev.enableYardhold == TRUE)
 	    btif_dm_lpm_le_adv_params(btif_yardhold_dev.bd_addr);
         else{
             if(btif_config_get_int(current_lpm_device_char,"DevType", &dev_type)){
@@ -3374,6 +3378,8 @@ void btif_dm_add_device_whitelist_vsc_cback(tBTM_VSC_CMPL *pCmplEvt)
                     btif_dm_lpm_le_adv_params(current_lpm_device);
             }
         }
+        //called at the end to avoid race condition for the variable current_lpm_device
+        btif_dm_lpm_add_paired_devices_to_whitelist_on_bt_enable();
     }
     else
 	BTIF_TRACE_ERROR("Adding device to whitelist Failed");
@@ -3426,6 +3432,7 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     BTIF_TRACE_EVENT("%s Device is :%s",__FUNCTION__, bdaddr.ToString().c_str());
     UINT8_TO_STREAM (pp, sub_code);
 
+    //check to skip addition of redundant devices
     if (lpm_add_index >= lpm_bonded_devices.num_devices && btif_config_exist(bdaddr.ToString().c_str(), CONFIG_DEVICE_TYPE_WHITELIST))
     {
       BTIF_TRACE_DEBUG("Device is already in whitelist, skipping adding of device");
@@ -3440,6 +3447,8 @@ void btif_dm_add_device_whitelist(const RawAddress& bdaddr)
     if ((id_addr != RawAddress::kEmpty) && (id_addr != bdaddr))
     {
       BTIF_TRACE_EVENT("%s Device is a RPA based", __FUNCTION__);
+      /*check if the IA of the RPA device is present in the whitelist, if yes update the
+      random address with the whitelist flag in bt_config.conf instead of adding it to whitelist again*/
       if(!(btif_config_exist(id_addr.ToString().c_str(), CONFIG_DEVICE_TYPE_RPA_WHITELIST)))
       {
         BTIF_TRACE_DEBUG("Adding IA of device to whitelist");
