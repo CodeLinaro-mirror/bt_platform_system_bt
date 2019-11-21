@@ -24,6 +24,7 @@
 #define LOG_TAG "bt_btif_a2dp_sink"
 
 #include <string.h>
+#include <errno.h>
 
 #include "bt_common.h"
 #include "btif_a2dp.h"
@@ -46,6 +47,8 @@
 #define MAX_INPUT_A2DP_FRAME_QUEUE_SZ (MAX_PCM_FRAME_NUM_PER_TICK * 4)
 
 #define BTIF_SINK_MEDIA_TIME_TICK_MS 20
+
+#define DELAY_RPT_SEC_TO_NANOSEC 1000000000
 
 /* In case of A2DP Sink, we will delay start by 5 AVDTP Packets */
 #define MAX_A2DP_DELAYED_START_FRAME_COUNT 5
@@ -80,7 +83,11 @@ typedef struct {
   uint16_t len;
   uint16_t offset;
   uint16_t layer_specific;
+  uint64_t enque_ns;
 } tBT_SBC_HDR;
+
+extern uint64_t btif_update_reported_delay(uint64_t inst_delay);
+extern bool btif_is_sink_delay_report_supported(int index);
 
 /* BTIF A2DP Sink control block */
 typedef struct {
@@ -94,6 +101,7 @@ typedef struct {
   tA2DP_CHANNEL_COUNT channel_count;
   btif_a2dp_sink_focus_state_t rx_focus_state; /* audio focus state */
   void* audio_track;
+  uint32_t latency; /* latency of rendering Audio samples at MMAudio */
 } tBTIF_A2DP_SINK_CB;
 
 static tBTIF_A2DP_SINK_CB btif_a2dp_sink_cb;
@@ -321,6 +329,7 @@ static void btif_a2dp_sink_clear_track_event(void) {
   BtifAvrcpAudioTrackDelete(btif_a2dp_sink_cb.audio_track);
 #endif
   btif_a2dp_sink_cb.audio_track = NULL;
+  btif_a2dp_sink_cb.latency = 0;
 }
 
 static void btif_a2dp_sink_audio_handle_start_decoding(void) {
@@ -388,7 +397,10 @@ static void btif_a2dp_sink_avk_handle_timer(UNUSED_ATTR void* context) {
   tBT_SBC_HDR* p_msg;
   int num_sbc_frames;
   int num_frames_to_process;
+  bool is_delay_report_enabled = btif_is_sink_delay_report_supported(btif_av_get_latest_playing_device_idx());
 
+  uint64_t inst_delay=0; /* avg delay incurred per frame in 20 ms */
+  uint64_t inst_delay_total=0; /* sum of delay for all frames processed till now */
   if (fixed_queue_is_empty(btif_a2dp_sink_cb.rx_audio_queue)) {
     APPL_TRACE_DEBUG("%s: empty queue", __func__);
     return;
@@ -430,6 +442,15 @@ static void btif_a2dp_sink_avk_handle_timer(UNUSED_ATTR void* context) {
       num_frames_to_process = 0;
       break;
     }
+    if (is_delay_report_enabled) {
+        struct timespec ts_now;
+        uint64_t curr_time;
+        clock_gettime(CLOCK_BOOTTIME, &ts_now);
+        curr_time= (uint64_t)ts_now.tv_sec * DELAY_RPT_SEC_TO_NANOSEC + ts_now.tv_nsec;
+        if (curr_time > p_msg->enque_ns) {
+          inst_delay_total += curr_time-p_msg->enque_ns;
+        }
+    }
     /* Queue packet has less frames */
     btif_a2dp_sink_handle_inc_media(p_msg);
     p_msg =
@@ -443,6 +464,10 @@ static void btif_a2dp_sink_avk_handle_timer(UNUSED_ATTR void* context) {
     osi_free(p_msg);
   } while (num_frames_to_process > 0);
 
+  if (is_delay_report_enabled) {
+    inst_delay=inst_delay_total;
+    btif_update_reported_delay(inst_delay);
+  }
   APPL_TRACE_DEBUG("Process Frames - ");
 }
 
@@ -512,6 +537,8 @@ static void btif_a2dp_sink_decoder_update_event(
     APPL_TRACE_ERROR("%s: A2dpSink: Track creation failed", __func__);
     return;
   }
+  if(btif_is_sink_delay_report_supported(btif_av_get_latest_playing_device_idx()))
+    btif_a2dp_sink_cb.latency = BtifAvrcpAudioTrackLatency(btif_a2dp_sink_cb.audio_track);
 
   btif_a2dp_sink_cb.frames_to_process = A2DP_GetSinkFramesCountToProcess(
       BTIF_SINK_MEDIA_TIME_TICK_MS, p_buf->codec_info);
@@ -521,6 +548,11 @@ static void btif_a2dp_sink_decoder_update_event(
     APPL_TRACE_ERROR("%s: Cannot compute the number of frames to process",
                      __func__);
   }
+}
+
+uint32_t get_audiotrack_latency() {
+  APPL_TRACE_DEBUG("%s: latency = %d", __func__,btif_a2dp_sink_cb.latency);
+  return btif_a2dp_sink_cb.latency;
 }
 
 uint8_t btif_a2dp_sink_enqueue_buf(BT_HDR* p_pkt) {
@@ -545,6 +577,13 @@ uint8_t btif_a2dp_sink_enqueue_buf(BT_HDR* p_pkt) {
   p_msg->len = p_pkt->len;
   p_msg->offset = 0;
   p_msg->layer_specific = p_pkt->layer_specific;
+
+  if (btif_is_sink_delay_report_supported(btif_av_get_latest_playing_device_idx())) {
+    struct timespec ts_now;
+    if(clock_gettime(CLOCK_BOOTTIME, &ts_now) == -1)
+      BTIF_TRACE_DEBUG("%s error no: %s", __func__, strerror(errno));
+    p_msg->enque_ns = (uint64_t)ts_now.tv_sec * DELAY_RPT_SEC_TO_NANOSEC + ts_now.tv_nsec;
+  }
   BTIF_TRACE_VERBOSE("%s: frames to process %d, len %d", __func__,
                      p_msg->num_frames_to_be_processed, p_msg->len);
   fixed_queue_enqueue(btif_a2dp_sink_cb.rx_audio_queue, p_msg);

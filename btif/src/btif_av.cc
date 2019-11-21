@@ -111,6 +111,9 @@ typedef enum {
 #define QUICK_SINK_SHO_IND_PKT_CNT 265 /* when previous streaming device starts playing within 5 sec*/
 #define MAX_ALLOWED_SINK_CONNECTIONS 2 /* Max Sink connections are restricted to 2 */
 
+#define DELAY_RECORD_COUNT 100 /* size of the array for which average delay is calculated */
+#define MISC_RENDERING_DELAY 50 /* Miscellaneous Rendering delay which will be added to every delay everytime it is calculted*/
+
 /* Param id for bitrate and bits per sample */
 #define BITRATE_PARAM_ID 1
 #define BITSPERSAMPLE_PARAM_ID 2
@@ -139,6 +142,7 @@ typedef struct {
   tBTA_AV_LATENCY sink_latency;
   bool remote_started;
   bool is_suspend_for_remote_start;
+  bool avdt_sync; /* for AVDT1.3 delay reporting */
 } btif_av_cb_t;
 
 typedef struct {
@@ -160,10 +164,10 @@ static btav_sink_callbacks_t* bt_av_sink_callbacks = NULL;
 static btif_av_cb_t btif_av_cb[BTIF_AV_NUM_CB] = {
     { 0, {{0}}, false, 0, 0, 0, 0, std::vector<btav_a2dp_codec_config_t>(), false,
     false, false, BTIF_AV_STATE_IDLE, BTA_A2DP_SOURCE_SERVICE_ID,
-    false, false, false, 0, false, false},
+    false, false, false, 0, false, false, false},
     { 0, {{0}}, false, 0, 0, 0, 0, std::vector<btav_a2dp_codec_config_t>(), false,
     false, false, BTIF_AV_STATE_IDLE, BTA_A2DP_SOURCE_SERVICE_ID,
-    false, false, false, 0, false, false},
+    false, false, false, 0, false, false, false},
 };
 
 static alarm_t* av_open_on_rc_timer = NULL;
@@ -211,6 +215,10 @@ extern bool is_block_hal_start;
   case BTA_AV_REMOTE_RSP_EVT: {    \
     btif_rc_handler(e, d);         \
   } break;
+
+int64_t average_delay;
+static int64_t delay_record[DELAY_RECORD_COUNT] = {0}; /* store latest packets delay */
+static int delay_record_idx = 0;
 
 static bool btif_av_state_idle_handler(btif_sm_event_t event, void* data, int idx);
 static bool btif_av_state_opening_handler(btif_sm_event_t event, void* data, int idx);
@@ -266,6 +274,8 @@ extern fixed_queue_t* btu_general_alarm_queue;
 extern void btif_media_send_reset_vendor_state();
 extern tBTIF_A2DP_SOURCE_VSC btif_a2dp_src_vsc;
 extern uint8_t* bta_av_co_get_peer_codec_info(uint8_t hdl);
+extern bool bta_avk_is_avdt_sync(uint16_t handle);
+
 /*****************************************************************************
  * Local helper functions
  *****************************************************************************/
@@ -613,6 +623,7 @@ static bool btif_av_state_idle_handler(btif_sm_event_t event, void* p_data, int 
       btif_av_cb[index].sink_latency = 0;
       btif_av_cb[index].remote_started = false;
       btif_av_cb[index].is_suspend_for_remote_start = false;
+      btif_av_cb[index].avdt_sync = FALSE;
       for (int i = 0; i < btif_max_av_clients; i++)
         btif_av_cb[i].dual_handoff = false;
       osi_property_get("persist.service.bt.a2dp.sink", a2dp_role, "false");
@@ -942,6 +953,7 @@ static bool btif_av_state_opening_handler(btif_sm_event_t event, void* p_data,
           BTIF_TRACE_DEBUG("remote supports 3 mbps");
           btif_av_cb[index].edr_3mbps = true;
         }
+        btif_av_cb[index].avdt_sync = bta_avk_is_avdt_sync(btif_av_cb[index].bta_handle);
       } else {
         BTIF_TRACE_WARNING("%s: BTA_AV_OPEN_EVT::FAILED status: %d", __func__,
                            p_bta_data->open.status);
@@ -1100,6 +1112,7 @@ static bool btif_av_state_opening_handler(btif_sm_event_t event, void* p_data,
        */
       if (!btif_av_is_playing())
         btif_a2dp_on_stopped(NULL);
+      btif_av_cb[index].avdt_sync = FALSE;
       /* inform the application that we are disconnected */
       btif_report_connection_state(BTAV_CONNECTION_STATE_DISCONNECTED,
          &(btif_av_cb[index].peer_bda));
@@ -2025,6 +2038,12 @@ static bool btif_av_state_started_handler(btif_sm_event_t event, void* p_data,
 
       // suspend completed and state changed, clear pending status
       btif_av_cb[index].flags &= ~BTIF_AV_FLAG_LOCAL_SUSPEND_PENDING;
+
+      /* clear delay record array when stream suspended */
+      BTIF_TRACE_DEBUG("clear delay record array when stream suspended");
+      delay_record_idx = 0;
+      average_delay = 0;
+      memset(delay_record, 0, sizeof(int64_t) * DELAY_RECORD_COUNT);
       break;
 
     case BTA_AV_STOP_EVT:
@@ -4641,6 +4660,63 @@ void btif_initiate_sink_handoff(int idx, bool audio_state_changed) {
       btif_a2dp_sink_clear_track();
       btif_a2dp_sink_update_decoder(a2dp_codec_config);
   }
+}
+
+/*******************************************************************************
+**
+** Function         btif_update_reported_delay
+**
+** Description      Count average packet delay (include buffering, decoding,
+**                  rending delay)
+**
+** Returns          delay value (nanosencond)
+*******************************************************************************/
+uint64_t btif_update_reported_delay(uint64_t inst_delay)
+{
+  average_delay = 0;
+  if(delay_record_idx >= DELAY_RECORD_COUNT)
+    delay_record_idx = 0;
+  delay_record[delay_record_idx++] = inst_delay +
+    ((get_audiotrack_latency() + MISC_RENDERING_DELAY) * 1000000);
+
+  int64_t sum_delay = 0; int i = 0; int count = 0;
+  for(; i < DELAY_RECORD_COUNT; i++) {
+    if(delay_record[i] > 0) {
+      sum_delay += delay_record[i];
+      count++;
+    }
+    else
+      break;
+  }
+
+  average_delay = (sum_delay / count);
+
+  return average_delay;
+}
+
+/*******************************************************************************
+**
+** Function         btif_is_sink_delay_report_supported
+**
+** Description      check if the connected a2dp device supports
+**                  delay reporting.
+**
+** Returns          bool
+*******************************************************************************/
+bool btif_is_sink_delay_report_supported(int index) {
+  return btif_av_cb[index].avdt_sync;
+}
+
+/*******************************************************************************
+**
+** Function         btif_get_average_delay
+**
+** Description      Returns average of instantaneous delay values
+**
+** Returns          int64_t
+*******************************************************************************/
+int64_t btif_get_average_delay() {
+  return average_delay;
 }
 
 /*******************************************************************************

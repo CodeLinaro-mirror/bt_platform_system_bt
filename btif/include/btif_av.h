@@ -463,4 +463,14 @@ void btif_initiate_sink_handoff(int idx, bool audio_state_changed);
 *******************************************************************************/
 int btif_get_max_allowable_sink_connections();
 
+/*******************************************************************************
+**
+** Function         btif_get_average_delay
+**
+** Description      Returns average of instantaneous delay values
+**
+** Returns          int64_t
+*******************************************************************************/
+int64_t btif_get_average_delay();
+
 #endif /* BTIF_AV_H */
