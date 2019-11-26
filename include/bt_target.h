@@ -381,15 +381,15 @@
 /* Default class of device
 * {SERVICE_CLASS, MAJOR_CLASS, MINOR_CLASS}
 *
-* SERVICE_CLASS:0x5A (Bit17 -Networking,Bit19 - Capturing,Bit20 -Object
+* SERVICE_CLASS:0x5E (Bit17 -Networking,Bit18 - Rendering,Bit19 - Capturing,Bit20 -Object
 * Transfer,Bit22 -Telephony)
-* MAJOR_CLASS:0x02 - PHONE
-* MINOR_CLASS:0x0C - SMART_PHONE
+* MAJOR_CLASS:0x04 - Audio/Video
+* MINOR_CLASS:0x3C - Video Display and Loudspeaker
 *
 */
 #ifndef BTA_DM_COD
 #define BTA_DM_COD \
-  { 0x5A, 0x02, 0x0C }
+  { 0x5E, 0x04, 0x3C }
 #endif
 
 /* The number of SCO links. */
