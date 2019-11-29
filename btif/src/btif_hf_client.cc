@@ -1061,11 +1061,6 @@ static void btif_hf_client_upstreams_evt(uint16_t event, char* p_param) {
                 BTHF_CLIENT_AUDIO_STATE_DISCONNECTED);
       break;
     case BTA_HF_CLIENT_RING_INDICATION:
-      /* Suspend A2DP Streaming */
-      if (btif_av_is_playing()) {
-        BTIF_TRACE_DEBUG("%s: Suspend A2DP Stream", __func__);
-        btif_av_trigger_suspend();
-      }
       HAL_CBACK(bt_hf_client_callbacks, ring_indication_cb, &cb->peer_bda);
       break;
 #if (BTM_SCO_HCI_INCLUDED == TRUE )

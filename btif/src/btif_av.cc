@@ -1366,8 +1366,7 @@ static bool btif_av_state_opened_handler(btif_sm_event_t event, void* p_data,
 
       /* if remote tries to start a2dp when call is in progress, suspend it right away */
       if ((!(btif_av_cb[index].flags & BTIF_AV_FLAG_PENDING_START)) &&
-            ((!btif_hf_is_call_vr_idle()) ||
-            (btif_hf_client_check_if_sco_connected() == BT_STATUS_SUCCESS))) {
+            (!btif_hf_is_call_vr_idle())) {
         BTIF_TRACE_EVENT("%s: trigger suspend as call is in progress!!", __func__);
         btif_av_cb[index].flags &= ~BTIF_AV_FLAG_PENDING_START;
         btif_av_cb[index].remote_started = true;
